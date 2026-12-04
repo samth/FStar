@@ -342,6 +342,11 @@ let renames : ref (HashTable.t string string) = mk_ref (HashTable.create 0)
    the uppercase of whatever the rename settled on. *)
 let macros : ref (HashTable.t string string) = mk_ref (HashTable.create 0)
 
+let function_macros : ref (HashTable.t string bool) = mk_ref (HashTable.create 0)
+
+let is_function_macro_name (n:name) : ML bool =
+  HashTable.mem !function_macros (string_of_name n)
+
 let c_name (n:name) : ML string =
   match HashTable.try_find !macros (string_of_name n) with
   | Some s -> s
@@ -2580,6 +2585,7 @@ let reset_program_state () : ML unit =
   HashTable.clear root_decls;
   renames := HashTable.create 0;
   macros := HashTable.create 0;
+  function_macros := HashTable.create 0;
   types := HashTable.create 0;
   ctors := HashTable.create 0;
   externs := HashTable.create 0;
@@ -3093,6 +3099,10 @@ and c_expr_doc (out:ref c_body) (ind:string) (e:expr) : ML c_expression =
   | EQual (n, _) when Options.custard_cherry () && Some? (fn_sig n) ->
     clo_request (ReqPap (n, 0, e.ty));
     c_postfix ("((cherry_fn)&" ^ static_clo_name n ^ ")")
+  | EQual (n, _) when is_function_macro_name n ->
+    E.raise_error0 E.Error_CustardBadMacro [
+      text ("Custard: " ^ string_of_name n ^ " is a function-like macro, used as a value.");
+      text "Apply it directly to all of its arguments, or remove [@@ CFunctionMacro]." ]
   | EQual (n, _) when Some? (HashTable.try_find !ifdefs (string_of_name n)) ->
     E.raise_error0 E.Error_CustardBadIfDef [
       text ("Custard: " ^ string_of_name n ^ " is a [@@custard_c_ifdef] flag, \
@@ -5028,7 +5038,7 @@ let rec static_init (x:expr) : ML (option string) =
   (* Section 68.  A reference to a [@@ CMacro ] definition is a reference to
      its body, textually, before the program runs -- so it is as much a
      constant expression as the body is, and can initialize a global. *)
-  | EQual (n, _) when Some? (HashTable.try_find !macros (string_of_name n)) ->
+  | EQual (n, _) when not (is_function_macro_name n) && Some? (HashTable.try_find !macros (string_of_name n)) ->
     Some (c_name n)
   | ECast (e1, t) ->
     (match e1.ty, t, static_init e1 with
@@ -5156,8 +5166,65 @@ let global_extern (l:dlet) : ML string =
    and consumers write C against that, so a header that exports them as
    [extern] variables is a header the existing callers do not compile
    against. *)
+let is_function_macro (l:dlet) : ML bool =
+  List.existsb CFunctionMacro? l.dl_flags
+
 let is_macro (l:dlet) : ML bool =
-  Nil? l.dl_binders && List.existsb CMacro? l.dl_flags
+  is_function_macro l || (Nil? l.dl_binders && List.existsb CMacro? l.dl_flags)
+
+let macro_scalar (t:cty) : ML bool =
+  match t with
+  | TInt (_, W128) -> false
+  | TInt _ -> true
+  | TApp (n, []) -> Some "bool" = builtin_type n
+  | _ -> false
+
+(* A function macro substitutes C expressions supplied by its caller. Permit
+   only expressions whose operations are inert and whose operands are eager.
+   The separate occurrence check guarantees one evaluation per formal. *)
+let rec function_macro_expr (x:expr) : ML bool =
+  macro_scalar x.ty &&
+  (match x.e with
+   | EVar _ | EConst _ -> true
+   | ECast (a, t) | ECoerce (a, t) -> macro_scalar t && function_macro_expr a
+   | EOp (op, args) ->
+     (match op.po_op with
+      | Add | AddW | Sub | SubW | Mult | MultW | Div | DivW | Mod
+      | BOr | BAnd | BXor | BShiftL | BShiftR | BNot
+      | Eq | Neq | Lt | Lte | Gt | Gte | Not ->
+        List.for_all function_macro_expr args
+      | _ -> false)
+   | _ -> false)
+
+let function_macro_decl (l:dlet) : ML string =
+  let bad (reason:string) = E.raise_error0 E.Error_CustardBadMacro [
+    text ("Custard: " ^ string_of_name l.dl_name ^
+          " cannot be extracted with [@@ CFunctionMacro].");
+    text reason ] in
+  if Nil? l.dl_binders || not (macro_scalar l.dl_ret) ||
+     not (List.for_all (fun (b:binder) -> macro_scalar b.b_ty) l.dl_binders)
+  then bad "A function-like macro needs runtime scalar integer or boolean parameters and a scalar result.";
+  if not (function_macro_expr l.dl_body)
+  then bad "Its body must be a scalar expression with eager operands, using only parameters, literals, casts and scalar operators.";
+  let vars = vars_of l.dl_body in
+  l.dl_binders |> List.iter (fun (b:binder) ->
+    if List.length (List.filter (fun x -> x = b.b_name) vars) <> 1
+    then bad ("Parameter " ^ b.b_name ^ " must be evaluated exactly once."));
+  reset_scope ();
+  let params = l.dl_binders |> List.map (fun (b:binder) ->
+    let param = reserve_name ("custard_macro_" ^ c_var b.b_name) in
+    bind_alias b.b_name (c_unary ("(" ^ ty b.b_ty ^ ")(" ^ param ^ ")"));
+    param) in
+  let out = mk_ref (CText "") in
+  let body = c_expr_doc out "" l.dl_body in
+  (match !out with
+   | CText "" -> ()
+   | _ -> bad "Its body requires C statements.");
+  let operand = match body.c_prec with
+    | COpaque -> group body.c_text
+    | _ -> body.c_text in
+  "#define " ^ c_name l.dl_name ^ "(" ^ String.concat ", " params ^
+  ") ((" ^ ty l.dl_ret ^ ")" ^ operand ^ ")\n"
 
 (* Deliberately not {!constant}: at an integer width that adds a cast to the
    declared type, and a cast makes the result useless to [#if], which is the
@@ -5171,6 +5238,7 @@ let macro_value (l:dlet) : ML (option string) =
 
 let macro_decl (l:dlet) : ML string =
   current := string_of_name l.dl_name;
+  if is_function_macro l then function_macro_decl l else
   match macro_value l with
   | Some v -> "#define " ^ c_name l.dl_name ^ " (" ^ v ^ ")\n"
   | None ->
@@ -5838,6 +5906,7 @@ let rename_clashes (init_name:string) (reserved:list (string & string)) (p:progr
    after substitution. *)
 let build_macros (p:program) : ML unit =
   macros := HashTable.create 0;
+  function_macros := HashTable.create 0;
   let ms = p |> List.collect (fun d ->
     match d with
     | DLet l when is_macro l -> [(l.dl_name, requested_c_name d)]
@@ -5881,6 +5950,8 @@ let build_macros (p:program) : ML unit =
   p |> List.iter (fun d ->
     match d with
     | DLet l when is_macro l ->
+      if is_function_macro l then
+        HashTable.add !function_macros (string_of_name l.dl_name) true;
       (match HashTable.try_find !macros (string_of_name l.dl_name) with
        | Some m -> HashTable.add final (string_of_name l.dl_name) m
        | None -> ())
@@ -7384,7 +7455,7 @@ let print_program (base:string) (cu:unit_info) (p:program)
   let defs = FStarC.Custard.Prof.timed "c.defs" (fun () -> p |> List.collect (fun d ->
     if not (local d) then [] else
     match d with
-    | DLet l when Nil? l.dl_binders -> []
+    | DLet l when is_macro l || Nil? l.dl_binders -> []
     | DLet l when Some? (HashTable.try_find !tail_groups (string_of_name l.dl_name)) ->
       let (i, g) = Some?.v (HashTable.try_find !tail_groups (string_of_name l.dl_name)) in
       [(g.tg_fn, module_of l.dl_name,

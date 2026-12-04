@@ -2816,6 +2816,24 @@ FLAGS_MacroBad = --codegen C --custard_entry_module MacroBad
 EGREP_MacroBad += "but its value is not a constant"
 EGREP_MacroBad += "Drop the attribute"
 
+C_TESTS += FunctionMacro
+KRML_TESTS += FunctionMacro
+FLAGS_FunctionMacro = --custard_entry FunctionMacro.sum --custard_entry FunctionMacro.below
+CHGREP_FunctionMacro += "\#define FUNCTIONMACRO_SUM(" "\#define FUNCTIONMACRO_BELOW("
+CGREP_FunctionMacro += "COMPLEMENT("
+CHNOGREP_FunctionMacro += "COMPLEMENT("
+CNOGREP_FunctionMacro += "uint8_t FUNCTIONMACRO_SUM(" "bool FUNCTIONMACRO_BELOW(" "uint8_t FUNCTIONMACRO_COMPLEMENT("
+
+REJECT_TESTS += FunctionMacroBad
+CODE_FunctionMacroBad = 389
+FLAGS_FunctionMacroBad = --codegen C --custard_entry_module FunctionMacroBad
+EGREP_FunctionMacroBad += "must be evaluated exactly once"
+
+all: $(OUTPUT_DIR)/FunctionMacro.client
+$(OUTPUT_DIR)/FunctionMacro.client: $(OUTPUT_DIR)/FunctionMacro.dc FunctionMacro_probe.c
+	$(Q)$(CC) -std=c11 -Wall -Wextra -Werror -I$(OUTPUT_DIR) FunctionMacro_probe.c -o $@
+	$(Q)$@
+
 # Section 63.1.  A width Custard does not implement is refused at the
 # attribute, not at the first use of the type: 386 names the mistake, where
 # 368 would name the type and point at another module.
@@ -4828,6 +4846,20 @@ endif
 # C one needs a toolchain.  Found by path and not by name -- see 62.1.
 ifneq ($(KRML_FOUND),)
 all: $(addprefix $(OUTPUT_DIR)/, $(addsuffix .cran, $(KRML_TESTS)))
+all: $(OUTPUT_DIR)/FunctionMacro.krml-client $(OUTPUT_DIR)/FunctionMacroBad.krml-rejected
+$(OUTPUT_DIR)/FunctionMacroBad.krml-rejected: $(CACHE_DIR)/FunctionMacroBad.fst.checked $(FSTAR_EXE)
+	$(Q)$(FSTAR) --codegen KrmlC $(WARN_ANY) --custard_entry_module FunctionMacroBad \
+	  FunctionMacroBad.fst -o $(OUTPUT_DIR)/FunctionMacroBad.krml
+	$(Q)! $(KRML_EXE) -skip-compilation -tmpdir $(OUTPUT_DIR)/FunctionMacroBad_c \
+	  $(OUTPUT_DIR)/FunctionMacroBad.krml >$(OUTPUT_DIR)/FunctionMacroBad.kerr 2>&1
+	$(Q)grep -q 'must be evaluated exactly once' $(OUTPUT_DIR)/FunctionMacroBad.kerr
+	$(Q)touch $@
+$(OUTPUT_DIR)/FunctionMacro.krml-client: $(OUTPUT_DIR)/FunctionMacro.cexe FunctionMacro_probe.c
+	$(Q)grep -q '^#define SUM(' $(OUTPUT_DIR)/FunctionMacro_c/Custard.h
+	$(Q)! grep -q 'COMPLEMENT(' $(OUTPUT_DIR)/FunctionMacro_c/Custard.h
+	$(Q)$(CC) $$(tr '\n' ' ' < $(OUTPUT_DIR)/FunctionMacro_c/compile_flags.txt) \
+	  -DTEST_KARAMEL FunctionMacro_probe.c -o $@
+	$(Q)$@
 # Section 42.6.  Two krml runs and a link, so it needs karamel as much as any
 # of the above; the refusal test does not and stays outside.
 all: $(OUTPUT_DIR)/SepAppK.ran

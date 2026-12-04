@@ -660,6 +660,7 @@ type flag =
       cannot use for the thing the constant is for.
 
       The body must be a constant expression; error 389 if it is not. *)
+  | CFunctionMacro
   | CIfDef
   (** karamel-only.  An [assume val] of type [bool] whose value is a C
       preprocessor condition: a test of it compiles to [#if] rather than to a

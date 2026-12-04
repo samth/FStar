@@ -133,6 +133,7 @@ let flag_ (b:w) (f:flag) : ML unit =
   | Abstract -> c0 b "AbstractStruct"
   | IfDef -> c0 b "IfDef"
   | Macro -> c0 b "Macro"
+  | FunctionMacro -> c0 b "FunctionMacro"
   | Deprecated s -> s1 "Deprecated" s
   | CNoInline -> c0 b "NoInline"
 
@@ -378,6 +379,7 @@ let flag_of (j:json) : ML flag =
   | "AbstractStruct", [] -> Abstract
   | "IfDef", [] -> IfDef
   | "Macro", [] -> Macro
+  | "FunctionMacro", [] -> FunctionMacro
   | "Deprecated", [s] -> Deprecated (as_str s)
   | "NoInline", [] -> CNoInline
   | n, _ -> bad ("unknown flag " ^ n)

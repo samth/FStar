@@ -753,6 +753,7 @@ let flag_to_doc (f:flag) : ML document =
   | Guard s -> text ("guard " ^ s)
   | IfDef s -> text ("ifdef " ^ s)
   | CMacro -> text "c_macro"
+  | CFunctionMacro -> text "c_function_macro"
   | CIfDef -> text "c_ifdef"
   | CReference -> text "c_reference"
   | CInline -> text "c_inline"

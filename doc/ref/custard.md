@@ -16308,6 +16308,28 @@ The flag is `CMacro` in the IR, set by `c_decoration_flags` alongside
 `CInline`, and passed through to `KrmlAst.Macro` by the krml backend so that
 the two backends emit the same `#define` from the same source.
 
+### Function-like macros
+
+Use `[@@ FStar.Attributes.CFunctionMacro]` on a function to emit a
+function-like macro on both C extraction paths. For example:
+
+```fstar
+[@@ FStar.Attributes.CFunctionMacro]
+let add_byte (x y: FStar.UInt8.t) : FStar.UInt8.t =
+  FStar.UInt8.add_mod x y
+```
+
+The extracted function takes integer or boolean arguments and returns one
+such value. Its body must reduce to a single expression of literals, casts,
+eager scalar operators, and parameters. Each runtime parameter must occur
+exactly once. The generated expansion parenthesizes and converts each
+argument to its parameter type, then converts the result to the return type.
+
+Call the macro directly with all its arguments. A macro exported by the extraction unit appears in
+its generated header. Other macros stay in the generated source.
+The macro has no function address. Functions that need short-circuit
+evaluation, shared local values, or statements require ordinary extraction.
+
 ### 68.2  A macro has no linkage, and that has consequences
 
 A `#define` is not a declaration.  It has no linkage, no scope, and no

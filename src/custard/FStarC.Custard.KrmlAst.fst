@@ -66,6 +66,7 @@ and flag =
   | Abstract
   | IfDef
   | Macro
+  | FunctionMacro
   | Deprecated of string
   | CNoInline
 
@@ -244,6 +245,7 @@ instance pretty_flag = { pp = function
   | Abstract -> doc_of_string "Abstract"
   | IfDef -> doc_of_string "IfDef"
   | Macro -> doc_of_string "Macro"
+  | FunctionMacro -> doc_of_string "FunctionMacro"
   | Deprecated s -> ctor "Deprecated" [pp s]
   | CNoInline -> doc_of_string "CNoInline"
 }

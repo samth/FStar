@@ -65,7 +65,11 @@ type __internal_ocaml_attributes =
      * through a pointer. *)
   | CIfDef (* KaRaMeL-only: on a given `val foo`, compile if foo with #ifdef. *)
   | CMacro
-(* KaRaMeL-only: for a top-level `let v = e`, compile as a macro *)
+  (* Compile a top-level constant as an object-like C macro. *)
+  | CFunctionMacro
+  (* Compile an integer or boolean function with a single expression body as
+     a function-like C macro. Each runtime argument must be used exactly once
+     in an eager position. *)
 
 (** The [inline_let] attribute on a local let-binding, instructs the
     extraction pipeline to inline the definition. This may be both to

@@ -2142,7 +2142,7 @@ let propagate_prologues (prog:program) : ML program =
     match d with
     | DLet l -> Cons? l.dl_binders && not (is_entry d) && None? (imported_unit d) &&
                 not (l.dl_flags |> List.existsb (fun f ->
-                       CMacro? f || Realized? f || Modelled? f))
+                       CMacro? f || CFunctionMacro? f || Realized? f || Modelled? f))
     | _ -> false in
   if not (prog |> List.existsb (fun d -> Some? (seed_prologue d))) then prog else begin
     (* One suffix per distinct prologue, and one name per copy, neither of
