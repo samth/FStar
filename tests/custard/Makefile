@@ -3160,6 +3160,32 @@ $(OUTPUT_DIR)/StaticAssert.cfail: $(OUTPUT_DIR)/StaticAssert.dcexe
 	  || { echo "ERROR: a true assertion failed"; cat $(OUTPUT_DIR)/StaticAssert.cfail.err; false; }
 	$(Q)touch $@
 
+# Section 141.  A C signature given rather than derived.  The run checks the
+# conversions both ways (main calls both definitions); the greps pin the
+# prototypes in the header and the conversion on entry.
+C_TESTS += CSignature
+FLAGS_CSignature = --custard_entry CSignature.cons_like --custard_entry CSignature.is_small \
+                   --custard_entry CSignature.negate
+CHGREP_CSignature += "cs_ptr CSignature_cons_like(cs_ptr custard_c_" "cs_iptr custard_c_"
+CHGREP_CSignature += "cs_bool CSignature_is_small(cs_ptr custard_c_"
+CHGREP_CSignature += "cs_iptr CSignature_negate(int64_t "
+CGREP_CSignature += "(uintptr_t)(custard_c_" "(intptr_t)(custard_c_"
+$(OUTPUT_DIR)/CSignature.dcexe $(OUTPUT_DIR)/CSignature.dcxx: CSignature_stubs.h
+REJECT_TESTS += CSignatureKrml
+FLAGS_CSignatureKrml = --codegen KrmlC --custard_entry CSignatureKrml.id
+CODE_CSignatureKrml = 322
+EGREP_CSignatureKrml = "direct-to-C backend only"
+# Section 141: refused under Cherry too, and on a parameter that does not
+# survive to the C definition.
+REJECT_TESTS += CSignatureCherry CSignatureErased
+FLAGS_CSignatureCherry = --codegen Cherry --custard_entry CSignatureCherry.id
+CODE_CSignatureCherry = 368
+EGREP_CSignatureCherry = "direct-to-C backend only"
+FLAGS_CSignatureErased = --codegen C --custard_entry CSignatureErased.id
+CODE_CSignatureErased = 368
+EGREP_CSignatureErased = "parameter n of" "That parameter is erased"
+NOEGREP_CSignatureErased = "n\#"
+
 # A statement that cannot be checked is refused at the lemma.  Under the C
 # backend: the others ignore the attribute.
 REJECT_TESTS += StaticAssertBad StaticAssertPre
@@ -4484,6 +4510,9 @@ CHERRY_C_SKIP += PatStr
 CHERRY_C_SKIP += DeclareInCHeader
 # The boolean spelling options are direct-C only (section 6.6).
 CHERRY_C_SKIP += CBoolType
+# Section 141: a C signature of the program's own is refused under Cherry,
+# whose calling convention has no place for it.
+CHERRY_C_SKIP += CSignature
 
 ALL_TEST_NAMES := $(CUSTARD_TESTS) $(REJECT_TESTS) $(ROOT_TESTS) \
                   $(C_TESTS) $(CXX_TESTS) $(CHERRY_TESTS) $(KRML_TESTS) $(RUSTREJECT_TESTS) $(RUST_TESTS) \

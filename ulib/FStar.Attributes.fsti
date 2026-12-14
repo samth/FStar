@@ -602,6 +602,29 @@ val custard_compile_time : unit
     Anything else is an extraction error naming the subterm. *)
 val custard_c_static_assert : unit
 
+(** Custard, [--codegen C]: the C type this *parameter* has in the
+    definition's C signature, in place of the one extraction derives (see
+    doc/ref/custard.md, section 141).  Written on a binder:
+    [let f ([@@@custard_c_type "ptr"] x: U64.t) = ...].
+
+    It is for a definition that must have a given C signature -- a function
+    a C program already calls under a fixed prototype -- whose F* type is a
+    machine integer, a [bool] or a pointer that has the same value in a C type
+    of the program's own ([ptr], [iptr], [IBOOL], [const char *]).  The
+    definition is printed with that type, and converts the parameter to the
+    extracted type on entry; calls from extracted code convert the argument
+    the other way.  The conversion is a C cast through [uintptr_t]
+    ([intptr_t] for a signed type), so it is meant for types of the same
+    width and representation: the C compiler checks only that the cast is
+    allowed. *)
+val custard_c_type (t: string) : unit
+
+(** Custard, [--codegen C]: the C type of a definition's *result* in its C
+    signature, in place of the extracted one; the counterpart of
+    [custard_c_type] for the return value (doc/ref/custard.md, section
+    138). *)
+val custard_c_result_type (t: string) : unit
+
 (** Custard: compile this type from its F* definition, but treat its
     representation as fixed elsewhere, so that the layout analysis neither
     erases it nor collapses it as a newtype (see doc/ref/custard.md, 5.2). *)

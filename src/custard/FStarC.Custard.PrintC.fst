@@ -613,6 +613,26 @@ let cur_ret : ref (option cty) = mk_ref None
    [None] outside a function. *)
 let cur_params : ref (option (list string)) = mk_ref None
 
+(* Section 141.  The C signature a definition asked for with
+   [[@@@custard_c_type]] and [[@@custard_c_result_type]]: per parameter (all
+   of [dl_binders], in order; [keeps] filters it like the arguments) the C
+   type it is printed at, if any, and the C result type, if any.  And the
+   result type of the definition being printed, for its [return]s. *)
+let c_sigs : ref (HashTable.t string (list (option string) & option string)) =
+  mk_ref (HashTable.create 0)
+let ret_ctype : ref (option string) = mk_ref None
+
+let c_param_types (l:dlet) : ML (list (option string)) =
+  l.dl_binders |> List.map (fun (b:binder) ->
+    List.tryPick (function CParamType (x, t) when x = b.b_name -> Some t | _ -> None)
+      l.dl_flags)
+
+let c_result_type (l:dlet) : ML (option string) =
+  List.tryPick (function CResultType t -> Some t | _ -> None) l.dl_flags
+
+let has_c_signature (l:dlet) : ML bool =
+  List.existsb (function CParamType _ | CResultType _ -> true | _ -> false) l.dl_flags
+
 (* A variant with a single constructor needs neither a tag nor a union: it is
    just a struct of that constructor's fields.  This is what keeps a pair from
    costing a discriminator, and it is the shape most patterns in real code
@@ -2673,6 +2693,8 @@ let reset_program_state () : ML unit =
   cclo_seen := HashTable.create 0;
   arities := HashTable.create 0;
   fn_sigs := HashTable.create 0;
+  c_sigs := HashTable.create 0;
+  ret_ctype := None;
   fn_globals := HashTable.create 0;
   ref_tys := [];
   ref_idx := HashTable.create 0;
@@ -3087,6 +3109,31 @@ let closure_helpers (nm:name) (code_ty:cty) (caps:list cty) : ML unit =
   let def = env_def ^ header ^ " {\n" ^ unpack ^ body ^ "}\n" in
   cclo_defs := def :: !cclo_defs
   end
+
+(* Section 141.  The two conversions at the boundary of a C signature given
+   with [[@@@custard_c_type]]: from an extracted value [s] of type [t] to the
+   program's C type [ct], and back.  Through [uintptr_t] (or [intptr_t], so a
+   negative value keeps its value) so that one spelling serves an integer and
+   a pointer type alike; a [bool] is compared with zero on the way in, since
+   C's [int] truth values are not all [1]. *)
+let is_bool_cty (t:cty) : ML bool =
+  match t with
+  | TApp (n, []) -> builtin_type n = Some "bool"
+  | _ -> false
+
+(* The operand goes through {!group}, so one that is already a group (a
+   comparison, a sum, another conversion) does not gain a second pair. *)
+let to_c_type (ct:string) (t:cty) (s:string) : ML string =
+  if is_bool_cty t then "((" ^ ct ^ ")" ^ group s ^ ")" else
+  match t with
+  | TInt (Signed, _) -> "((" ^ ct ^ ")(intptr_t)" ^ group s ^ ")"
+  | _ -> "((" ^ ct ^ ")(uintptr_t)" ^ group s ^ ")"
+
+let of_c_type (t:cty) (s:string) : ML string =
+  if is_bool_cty t then "(" ^ group s ^ " != 0)" else
+  match t with
+  | TInt (Signed, _) -> "((" ^ ty t ^ ")(intptr_t)" ^ group s ^ ")"
+  | _ -> "((" ^ ty t ^ ")(uintptr_t)" ^ group s ^ ")"
 
 let rec c_expr (out:ref c_body) (ind:string) (e:expr) : ML string =
   (c_expr_doc out ind e).c_text
@@ -3513,11 +3560,36 @@ and app_call (out:ref c_body) (ind:string) (e:expr) : ML c_expression =
          | Some t -> t
          | None -> c_name n)
       | _ -> postfix_text (c_expr_doc out ind hd) in
+    (* Section 141.  A callee with a C signature of the program's own takes
+       each such argument converted to it, and its result is converted back. *)
+    let csig =
+      match hd.e with
+      | EQual (n, _) -> HashTable.try_find !c_sigs (string_of_name n)
+      | _ -> None in
+    let arg_ctypes : list (option string) =
+      match csig, hd.e with
+      | Some (ps, _), EQual (n, _) ->
+        (match HashTable.try_find !keeps (string_of_name n) with
+         | Some flags -> filter_by flags ps
+         | None -> ps)
+      | _ -> List.map (fun _ -> None) args in
+    let rec with_ctypes (xs:list expr) (cs:list (option string)) : list (expr & option string) =
+      match xs, cs with
+      | x :: xs, c :: cs -> (x, c) :: with_ctypes xs cs
+      | x :: xs, [] -> (x, None) :: with_ctypes xs []
+      | [], _ -> [] in
     let call = head ^ "(" ^
                String.concat ", "
-                 (args |> List.map (fun (a:expr) ->
-                    if cast_free_args then c_rvalue out ind a.ty a
-                    else c_expr out ind a)) ^ ")" in
+                 (with_ctypes args arg_ctypes |> List.map (fun ((a:expr), (c:option string)) ->
+                    let v = if cast_free_args then c_rvalue out ind a.ty a
+                            else c_expr out ind a in
+                    match c with
+                    | Some ct -> to_c_type ct a.ty v
+                    | None -> v)) ^ ")" in
+    let call =
+      match csig with
+      | Some (_, Some _) when not (TUnit? e.ty) -> of_c_type e.ty call
+      | _ -> call in
     (* Section 57.1.  An extern returning a pointer is cast to its declared
        type at the call site.  In C the cast is a no-op -- a [void *] converts
        to any object pointer implicitly, which is why this was invisible --
@@ -3687,7 +3759,13 @@ and finish (ind:string) (d:dest) (s:string) : ML c_body =
   | D_Return when !early_mode = "goto" ->
     if !in_early then early_used := true;
     CExit (ind, Some s, true)
-  | D_Return -> CText (ind ^ "return " ^ s ^ ";\n")
+  | D_Return ->
+    (* Section 141.  A definition with a C result type of its own converts
+       what it returns. *)
+    let s = match !ret_ctype, !cur_ret with
+            | Some ct, Some t -> to_c_type ct t s
+            | _ -> s in
+    CText (ind ^ "return " ^ s ^ ";\n")
   | D_Assign x -> CText (ind ^ x ^ " = " ^ s ^ ";\n")
   (* The value is computed for its effect; the cast silences the warning that
      it is unused.  A unit constant computes nothing, so it needs neither. *)
@@ -4872,11 +4950,22 @@ let cherry_abi () : ML string =
 
 (* The C signature of a definition, without the trailing [;] or body. *)
 let signature (l:dlet) : ML string =
+  (* Section 141.  A parameter given a C type of the program's own is
+     printed at that type under a name of its own, [custard_c_x]; the body's
+     [x] is a local converted from it (see {!let_decl}). *)
+  let ctype_of (b:binder) : ML (option string) =
+    List.tryPick (function CParamType (x, t) when x = b.b_name -> Some t | _ -> None) l.dl_flags in
   let args =
     match kept_binders l with
     | [] -> "void"
-    | bs -> String.concat ", " (bs |> List.map (fun b -> decl_of b.b_ty (lookup_var b.b_name))) in
+    | bs -> String.concat ", " (bs |> List.map (fun b ->
+              match ctype_of b with
+              | Some ct -> ct ^ " custard_c_" ^ lookup_var b.b_name
+              | None -> decl_of b.b_ty (lookup_var b.b_name))) in
   let hd = c_name l.dl_name ^ "(" ^ args ^ ")" in
+  match c_result_type l with
+  | Some ct when not (TUnit? l.dl_ret) -> ct ^ " " ^ hd
+  | _ ->
   cherry_abi () ^ (if TUnit? l.dl_ret then "void " ^ hd else decl_of l.dl_ret hd)
 
 (* A definition with no parameters is a C *variable*, not a function of no
@@ -5144,6 +5233,7 @@ let global_init (first:bool) (l:dlet) : ML c_body =
   void_ret := false;
   cur_ret := None;
   cur_params := None;
+  ret_ctype := None;
   if first then (ctr := 0; reset_scope ()) else scope := [];
   emit "  " (D_Assign (c_name l.dl_name)) l.dl_body ++
   (* Under Cherry a global's value is made persistent once it is computed:
@@ -5165,6 +5255,26 @@ let let_decl (l:dlet) : ML string =
   void_ret := TUnit? l.dl_ret;
   cur_ret := Some l.dl_ret;
   cur_params := Some (kept_binders l |> List.map (fun (b:binder) -> decl_of b.b_ty ""));
+  ret_ctype := (if TUnit? l.dl_ret then None else c_result_type l);
+  (* Section 141.  Cherry's calling convention counts references and makes
+     tail calls through its own frames; a C signature that is not the
+     extracted one has no place in either. *)
+  if has_c_signature l && Options.custard_cherry () then
+    reject ("the C signature of " ^ string_of_name l.dl_name)
+      ["[@@@custard_c_type] and [@@custard_c_result_type] are supported by \
+        the direct-to-C backend only."];
+  (* And a name that matches no printed parameter is a mistake, not a no-op:
+     a signature that silently keeps its extracted type is exactly what the
+     attribute was written to prevent.  Asked of the binders the definition
+     is printed with, since a unit or erased one is still in [dl_binders]. *)
+  let printed = kept_binders l in
+  l.dl_flags |> List.iter (function
+    | CParamType (x, _) when not (List.existsb (fun (b:binder) -> b.b_name = x) printed) ->
+      reject ("the C type given to parameter " ^ base_name x ^ " of " ^
+              string_of_name l.dl_name)
+        ["That parameter is erased or of type unit, so it is not a parameter of \
+          the C definition; remove [@@@custard_c_type] from it."]
+    | _ -> ());
   reset_scope ();
   kept_binders l |> List.iter (fun b -> let _ = bind_var b.b_name in ());
   (* Section 53.1.  A dropped parameter is a unit one, so a body that mentions
@@ -5192,7 +5302,9 @@ let let_decl (l:dlet) : ML string =
   let trmc = ok && is_boxed_ty l.dl_ret && has_trmc_site l.dl_ret l.dl_body in
   trmc_on := trmc;
   musttail_ok := ok && not trmc;
-  early_mode := (if ok then "no" else Options.custard_early_return ());
+  (* Section 141.  A C result type converts each [return]'s value, so a
+     function with one keeps its [return]s rather than one result variable. *)
+  early_mode := (if ok || Some? (c_result_type l) then "no" else Options.custard_early_return ());
   in_early := false;
   early_used := false;
   early_flat := false;
@@ -5228,6 +5340,16 @@ let let_decl (l:dlet) : ML string =
     if List.existsb (fun y -> y = b.b_name) used &&
        not (List.mem v !tail_kept) then []
     else ["  (void)" ^ v ^ ";\n"])) in
+  (* Section 141.  Each parameter printed at a C type of the program's own
+     is converted, first thing, into the local the body names. *)
+  let conversions = String.concat "" (kept_binders l |> List.collect (fun (b:binder) ->
+    match List.tryPick (function CParamType (x, t) when x = b.b_name -> Some t | _ -> None)
+                       l.dl_flags with
+    | Some _ ->
+      let v = lookup_var b.b_name in
+      ["  " ^ decl_of b.b_ty v ^ " = " ^ of_c_type b.b_ty ("custard_c_" ^ v) ^ ";\n"]
+    | None -> [])) in
+  let voids = conversions ^ voids in
   let s =
     signature l ^ " {\n" ^
     function_body (exit_decl ++ CText (voids ^ (if trmc
@@ -5239,6 +5361,7 @@ let let_decl (l:dlet) : ML string =
   in_early := false;
   early_used := false;
   early_flat := false;
+  ret_ctype := None;
   s
 
 (* Cherry: the C function a tail group is printed as (cherry.md, "Tail
@@ -5257,6 +5380,7 @@ let tail_group_decl (g:tail_group) : ML string =
   void_ret := TUnit? l0.dl_ret;
   cur_ret := Some l0.dl_ret;
   cur_params := Some ["int"];
+  ret_ctype := None;
   reset_scope ();
   (* Each member's own scope, over the one set of declared names. *)
   let members = g.tg_members |> List.mapi (fun i (l:dlet) ->
@@ -7267,6 +7391,8 @@ let print_program (base:string) (cu:unit_info) (p:program)
       if List.existsb (fun b -> not b) flags then HashTable.add kt (string_of_name l.dl_name) flags;
       if TUnit? l.dl_ret && Cons? l.dl_binders then HashTable.add vt (string_of_name l.dl_name) true
       ;
+      if has_c_signature l then
+        HashTable.add !c_sigs (string_of_name l.dl_name) (c_param_types l, c_result_type l);
       if Cons? l.dl_binders then
         HashTable.add !fn_sigs (string_of_name l.dl_name) (l.dl_binders, l.dl_ret)
       else if Some? (arrow_view l.dl_ret) then

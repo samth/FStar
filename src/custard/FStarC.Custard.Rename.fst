@@ -291,6 +291,7 @@ let rn_terms (fields:HashTable.t string string) (d:decl) : ML decl =
     let binders, s = rn_binders ts empty_scope l.dl_binders in
     DLet { l with dl_typars = typars;
                   dl_binders = binders;
+                  dl_flags = rename_c_params l.dl_binders binders l.dl_flags;
                   dl_ret = rn_cty ts l.dl_ret;
                   dl_body = rn_expr fields ts s l.dl_body }
   | DExternal x ->
