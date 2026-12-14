@@ -780,6 +780,8 @@ let flag_to_doc (f:flag) : ML document =
     text ("cherry_conv[" ^ String.concat "" (List.map (fun b -> if b then "o" else "b") fs) ^ "]")
   | DeclareInCHeader -> text "declare_in_c_header"
   | StaticAssert s -> text ("static_assert " ^ s)
+  | CParamType (x, t) -> text ("c_type " ^ x ^ " " ^ t)
+  | CResultType t -> text ("c_result_type " ^ t)
 
 let flags_to_doc (fs : list flag) : ML document =
   match fs with
@@ -887,3 +889,13 @@ instance showable_decl     : showable decl     = { show = decl_to_string }
 instance pp_cty  : pretty cty  = { pp = cty_to_doc }
 instance pp_expr : pretty expr = { pp = expr_to_doc }
 instance pp_decl : pretty decl = { pp = decl_to_doc }
+
+let rename_c_params (old_bs new_bs:list binder) (fl:list flag) : ML (list flag) =
+  if List.length old_bs <> List.length new_bs then fl else
+  let pairs = List.zip old_bs new_bs in
+  fl |> List.map (function
+    | CParamType (x, t) ->
+      (match List.tryFind (fun ((o:binder), _) -> o.b_name = x) pairs with
+       | Some (_, (n:binder)) -> CParamType (n.b_name, t)
+       | None -> CParamType (x, t))
+    | f -> f)

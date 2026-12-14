@@ -1132,6 +1132,13 @@ let krml_flags (fs : list flag) : ML (list K.flag) =
         text "Custard: [@@custard_c_ifdef] is supported by the direct-to-C \
               backend only.";
         text "With karamel, use [@@CIfDef], whose condition is the name." ]
+    (* Section 141.  karamel prints a definition at the types it is given and
+       has no conversion at the boundary, so a C signature of the program's
+       own cannot be carried through it. *)
+    | CParamType _ | CResultType _ ->
+      E.raise_error0 E.Fatal_ExtractionUnsupported [
+        text ("Custard: [@@@custard_c_type] and [@@custard_c_result_type] (on " ^
+              !current ^ ") are supported by the direct-to-C backend only.") ]
     | _ -> [])
 
 let with_typars (env:kenv) (ps : list string) : ML kenv =
