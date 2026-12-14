@@ -1353,16 +1353,19 @@ let parse_extern_type (spec:string) : ML (option (string & extern)) =
    nothing built in. *)
 let extern_types : list (string & extern) = []
 
-let extern_type_of_lid (l:Ident.lident) : ML (option extern) =
+let extern_type_of_cmdline (l:Ident.lident) : ML (option extern) =
   let s = Ident.string_of_lid l in
-  let from_cmdline =
-    Options.custard_extern_types () |> List.collect (fun spec ->
-      match parse_extern_type spec with
-      | Some (k, x) when k = s -> [x]
-      | _ -> []) in
-  match from_cmdline with
-  | x :: _ -> Some x
-  | [] -> extern_types |> List.tryPick (fun (k, x) -> if k = s then Some x else None)
+  Options.custard_extern_types () |> List.tryPick (fun spec ->
+    match parse_extern_type spec with
+    | Some (k, x) when k = s -> Some x
+    | _ -> None)
+
+let extern_type_of_lid (l:Ident.lident) : ML (option extern) =
+  match extern_type_of_cmdline l with
+  | Some x -> Some x
+  | None ->
+    let s = Ident.string_of_lid l in
+    extern_types |> List.tryPick (fun (k, x) -> if k = s then Some x else None)
 
 (* Section 8.2.  The modules realized by hand that have an F* implementation
    too, so that {!is_interface_only_module} cannot tell.  A module with only an
