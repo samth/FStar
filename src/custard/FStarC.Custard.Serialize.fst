@@ -580,7 +580,9 @@ instance serializable_flag : serializable flag = {
     | CherryMode ms -> write_tag w 30uy; ser w ms
     | CName s -> write_tag w 31uy; ser w s
     | DeclareInCHeader -> write_tag w 32uy
-    | StaticAssert s -> write_tag w 33uy; ser w s);
+    | StaticAssert s -> write_tag w 33uy; ser w s
+    | CParamType (x, t) -> write_tag w 34uy; ser w x; ser w t
+    | CResultType t -> write_tag w 35uy; ser w t);
   deser = (fun r ->
     match read_tag r with
     | 0uy -> Rec (deser r)
@@ -629,6 +631,11 @@ instance serializable_flag : serializable flag = {
     | 31uy -> CName (deser r)
     | 32uy -> DeclareInCHeader
     | 33uy -> StaticAssert (deser r)
+    | 34uy ->
+      let x : string = deser r in
+      let t : string = deser r in
+      CParamType (x, t)
+    | 35uy -> CResultType (deser r)
     | t -> bad_tag "flag" t);
 }
 
