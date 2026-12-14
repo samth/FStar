@@ -1870,9 +1870,11 @@ let eta_rename_decl (bnames : HashTable.t string (list string)) (l:dlet) : ML dl
            match List.tryFind (fun (a, _) -> a = v) !pairs with
            | Some (_, nv) -> nv
            | None -> v in
+         let bs = l.dl_binders |> List.map
+                    (fun (b:binder) -> { b with b_name = rn b.b_name }) in
          { l with
-           dl_binders = l.dl_binders |> List.map
-             (fun (b:binder) -> { b with b_name = rn b.b_name });
+           dl_binders = bs;
+           dl_flags = rename_c_params l.dl_binders bs l.dl_flags;
            dl_body = sub sm l.dl_body })
   | _ -> l
 

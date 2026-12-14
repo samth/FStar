@@ -857,6 +857,14 @@ type flag =
       C backends emit [_Static_assert(body, "<string>")] in its place and
       nothing else: no storage, no initializer, no name.  The string is the
       F* name of the lemma it was made from. *)
+  | CParamType of string & string
+  (** Section 141.  [[@@@custard_c_type t]] on the parameter named by the
+      first string (its [b_name]): the direct-to-C backend prints the
+      parameter at C type [t] and converts it to the extracted type on entry,
+      and converts each call's argument to [t]. *)
+  | CResultType of string
+  (** Section 141.  [[@@custard_c_result_type t]]: the C result type, with
+      the same conversions at [return] and at each call. *)
 
 type tydef =
   | TAbbrev  of cty
@@ -1154,3 +1162,8 @@ instance val showable_decl     : showable decl
 instance val pp_cty  : pretty cty
 instance val pp_expr : pretty expr
 instance val pp_decl : pretty decl
+
+(* Section 141.  A [CParamType] names its parameter; a pass that renames a
+   definition's binders renames them here too, pairing old and new by
+   position. *)
+val rename_c_params (old_bs new_bs:list binder) (fl:list flag) : ML (list flag)
