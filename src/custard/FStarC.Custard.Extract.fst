@@ -1031,6 +1031,7 @@ let decl_only_attrs : list (Ident.lident & string) = [
   PC.custard_no_monomorphize_attr, "custard_no_monomorphize";
   PC.custard_compile_time_attr,    "custard_compile_time";
   PC.custard_c_static_assert_attr, "custard_c_static_assert";
+  PC.custard_c_result_type_attr,   "custard_c_result_type";
   PC.custard_float_attr,           "custard_float";
   PC.custard_boxed_fields_attr,    "custard_boxed_fields";
   PC.cherry_boxed_attr,            "cherry_boxed";
@@ -1083,6 +1084,8 @@ let c_decoration_flags (attrs:list term) : ML (list flag) =
        | "FStar.Attributes.custard_c_closure_prologue" -> [ClosurePrologue str]
        | "FStar.Attributes.custard_c_closure_guard" -> [ClosureGuard str]
        | "FStar.Attributes.custard_c_ifdef" -> [IfDef str]
+       (* Section 141. *)
+       | "FStar.Attributes.custard_c_result_type" -> [CResultType str]
        | _ -> [])
     | Tm_fvar fv, [] ->
       let nm = Ident.string_of_lid (S.lid_of_fv fv) in
@@ -1216,6 +1219,9 @@ let attr_home (nm:string) : string =
   | "custard_c_static_assert" ->
     "It asks for a lemma's statement to be checked by the C compiler, so it \
      goes on that lemma."
+  | "custard_c_result_type" ->
+    "It gives a definition's C result type, so it goes on that definition; a \
+     parameter's is [@@@custard_c_type] on the binder."
   | "custard_float" ->
     "It says that an abstract *type* is a floating-point format, so it goes \
      on that type -- conventionally the [t] of the module that declares the \
@@ -1447,6 +1453,20 @@ let name_of_lid (l:Ident.lident) : ML name = {
 
 let name_of_bv (b:bv) : ML string =
   uniq (Ident.string_of_id b.ppname) b.index
+
+(* Section 141.  [[@@@custard_c_type "t"]] on a definition's binders: the C
+   type each parameter has in the signature.  Keyed by the parameter's name,
+   which is what the printer sees; a binder that is dropped later (a unit or
+   an erased one) simply has no parameter to give a type to. *)
+let c_param_type_flags (bs:list S.binder) : ML (list flag) =
+  bs |> List.collect (fun (b:S.binder) ->
+    b.binder_attrs |> List.collect (fun (a:term) ->
+      let head, args = U.head_and_args_full (SS.compress a) in
+      match (SS.compress head).n, args with
+      | Tm_fvar fv, [({ n = Tm_constant (Const_string (str, _)) }, _)]
+        when S.fv_eq_lid fv PC.custard_c_type_attr ->
+        [CParamType (name_of_bv b.binder_bv, str)]
+      | _ -> []))
 
 (* Section 31.4.  [FStar.Attributes.rename_let] on a local [let] asks for the
    binder to carry a chosen name into the generated code.  The ML extractor
@@ -7264,7 +7284,7 @@ and extract_letbinding (st:state) (l:Ident.lident) (nm:name) (lb:letbinding)
        kernel -- and is the only answer available anyway, since the attribute
        is on the source and the source is what was specialized. *)
     dl_flags   = (if is_rec then [Rec [nm]] else []) @ c_decoration_flags src_attrs
-                 @ arity_flags @ cherry_mode_flags;
+                 @ arity_flags @ cherry_mode_flags @ c_param_type_flags bs;
   }
 
 (* A field whose contents belong in the constructor rather than behind a

@@ -25335,3 +25335,71 @@ assertions, through both backends and as C++; the same output built with one
 macro overridden must fail to compile, naming the lemma.
 `StaticAssertBad.fst` (a quantifier) and `StaticAssertPre.fst` (a
 precondition) are refused.
+
+# 141 A C signature of the program's own: `[@@@custard_c_type]`
+
+A definition that a C program already calls has the prototype the program
+declared, in the program's own types: Chez Scheme's `ptr S_cons(ptr, ptr)`,
+`IBOOL`, `iptr`, `const char *`.  Its F\* model works with the
+representation --- a `ptr` is a tagged machine word, so `U64.t` --- and
+extraction prints that, `uint64_t S_cons(uint64_t, uint64_t)`, which the
+program cannot call.  The usual answer is a hand-written C wrapper per
+function, a cast on each argument and on the result, and nothing checks
+that the wrapper calls the right thing.
+
+The two attributes give the C types instead:
+
+```fstar
+[@@custard_c_result_type "ptr"]
+let cons ([@@@custard_c_type "ptr"] car: U64.t)
+         ([@@@custard_c_type "ptr"] cdr: U64.t) : U64.t = ...
+```
+
+```c
+ptr cons(ptr custard_c_car, ptr custard_c_cdr) {
+  uint64_t car = ((uint64_t)(uintptr_t)(custard_c_car));
+  uint64_t cdr = ((uint64_t)(uintptr_t)(custard_c_cdr));
+  ...
+  return ((ptr)(uintptr_t)(r));
+}
+```
+
+The body is the extracted one, over locals of the extracted types; only the
+boundary converts.  A call from extracted code converts the other way, so
+the definition is called the same way from F\* and from C.
+
+## 141.1 The conversion
+
+A cast through `uintptr_t`, or `intptr_t` from and to a signed integer, so
+that a negative `iptr` keeps its value.  One spelling serves an integer type
+and a pointer type alike, which is the point: `ptr` is a pointer in one
+build of a runtime and an integer in another, and the F\* side should not
+have to know.  A `bool` is compared with zero on the way in, since a C
+truth value need not be `1`, and is cast on the way out.
+
+It is meant for types of the same width and representation, and the C
+compiler checks only that the cast is allowed: a structure type is an error
+there, a narrower integer type is a silent truncation.  The attribute is a
+statement about the program's types, like `custard_extern`'s name.
+
+The C type must be declared where the unit is compiled: by a header one of
+the unit's externals names with `custard_c_header`, or by the C file that
+includes the unit.
+
+## 141.2 Where it applies
+
+`--codegen C` only.  karamel prints a definition at the types it is given
+and has no conversion at the boundary, so under `--codegen KrmlC` the
+attributes are refused (error 322) rather than dropped; Cherry refuses them
+too (error 368), since its calling convention is its own.  The OCaml and F\# backends
+have no C signature and ignore them.
+
+A parameter that does not survive to the C definition (a `unit` or an
+erased one) has nothing to give a type to: naming it is an error, because a
+signature that silently keeps its extracted type is what the attribute was
+written to prevent (error 368).
+
+`tests/custard/CSignature.fst` checks the prototypes and runs the
+conversions both ways; `CSignatureKrml.fst` and `CSignatureCherry.fst` the
+refusals by backend, and `CSignatureErased.fst` the refusal of a C type on
+an erased parameter.
