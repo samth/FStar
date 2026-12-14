@@ -25401,3 +25401,42 @@ written to prevent.
 
 `tests/custard/CSignature.fst` checks the prototypes and runs the
 conversions both ways; `CSignatureKrml.fst` the refusal.
+
+# 142 A defined type realized as a C type
+
+§14.5 lets an *abstract* type be a C type: `[@@custard_extern "T"]` on a
+`val t : Type0`.  A model often wants the type defined instead.  A
+binary64 that the proofs reason about as its bit pattern is
+`noeq type cdouble = | CDouble : U64.t -> cdouble`, and the functions that
+convert it are defined by matching on `CDouble`, so that their
+specifications are theorems rather than assumptions about two more
+externals.  The C program holds a `double`.
+
+`[@@custard_extern "double"]` on such an inductive now means exactly that,
+as §137 made it mean for a type abbreviation.
+The declaration is the abstract one §14.5 makes, `Extern` and `NoNewtype`:
+no `struct` or `typedef` is emitted, uses are spelled `double`, and
+`custard_c_header` includes the header that declares the name, if it needs
+one.  The F* definition stays the model.
+
+So nothing compiled may look inside the type.  The functions that construct
+or match it are the boundary, and they carry `custard_extern` too, with
+their F* bodies as their specifications (§8.1, kind 4).  A compiled
+definition that matches the constructor has no layout to match against
+and is an error.
+
+Before this, the attribute on a defined type was not read: the type was
+compiled from its definition, or, with the `noextract_to` the definition
+then needed, had no representation at all (error 368), and every
+embedding hand-wrote a `typedef` in its place.
+
+`--custard_extern_type Lid[=name][@header]` (§14.5) realizes a defined
+inductive the same way, and wins over the attribute.  A build can then give
+the name or the header that the sources leave out: an inductive marked
+`[@@custard_extern ""]` keeps its mangled name, and the build says which
+header declares it.  No other inductive is affected, since the option names
+the type.
+
+`tests/custard/RealizedType.fst` is the binary64 case, run through a
+`memcpy` pair; `RealizedTypeFlag.fst` is the same type realized from the
+command line, with no attribute on it.
