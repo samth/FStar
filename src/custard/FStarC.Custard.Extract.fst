@@ -5579,7 +5579,48 @@ and extract_lid (st:state) (l:Ident.lident) (nm:name) (margs:list (int & term))
              [m.create], and pass the application itself only to binders \
              that are specialized away (section 133)." ]
    | _ -> ());
+  (* Section 142.  A *defined* inductive carrying [@@custard_extern]: its F*
+     definition is the model the proofs reason about, and its C type is one
+     the program declares -- [double] for a binary64 modelled as its bits.
+     The inductive and the [custard_extern] rule may sit on the bundle or on
+     the inductive inside it, so both are asked. *)
+  let realized : option (Builtins.extern & binders & list term) =
+    match se with
+    | None -> None
+    | Some se ->
+      let inner =
+        match se.sigel with
+        | Sig_inductive_typ {lid; params} when Ident.lid_equals lid l ->
+          Some (params, se.sigattrs)
+        | Sig_bundle {ses} ->
+          (match ses |> List.tryFind (fun (s:sigelt) ->
+                   match s.sigel with
+                   | Sig_inductive_typ {lid} -> Ident.lid_equals lid l
+                   | _ -> false) with
+           | Some ({ sigel = Sig_inductive_typ {params}; sigattrs }) ->
+             Some (params, sigattrs @ se.sigattrs)
+           | _ -> None)
+        | _ -> None in
+      (* [--custard_extern_type] names the C type from the command line,
+         and wins over the attribute: a build can realize a type its sources
+         leave to the default name, or give the header that declares it. *)
+      (match inner with
+       | Some (params, attrs) ->
+         (match Builtins.extern_type_of_cmdline l with
+          | Some x -> Some (x, params, attrs)
+          | None ->
+            match Builtins.rule_of_attributes attrs with
+            | Some (Builtins.Rule_extern x) -> Some (x, params, attrs)
+            | _ -> None)
+       | None -> None) in
   let d = (match rule with
+  | _ when Some? realized ->
+    let x, params, attrs = Some?.v realized in
+    let ps = params |> List.collect (fun (b:S.binder) ->
+               if Mono.is_type_param (tcenv st) b then [name_of_bv b.binder_bv] else []) in
+    DType { dt_name = nm; dt_params = ps; dt_body = TAbstract;
+            dt_flags = [Extern (x.Builtins.x_name, x.Builtins.x_header); NoNewtype] @
+                       reference_flags l attrs true }
   | Some (Builtins.Rule_extern x) when Some? (extern_type_kind st l se) ->
     (* An external *type*: [Spec.Hash.Definitions.hash_alg] is a C enum the
        hand-written HACL headers declare, and [FStar.Bytes.bytes] a struct
