@@ -137,6 +137,11 @@ val stub_aliases : list (string & string)
    namespace. *)
 val fstarc_mirror_of : list string -> option (list string)
 
+(** Section 142.  Only the command line's [--custard_extern_type] for the
+    type: it may realize a *defined* inductive too, which the built-in table
+    never does. *)
+val extern_type_of_cmdline : Ident.lident -> ML (option extern)
+
 (** Types that have no F* definition *and* none that Custard should emit,
     because a header outside F* already declares them: [FStar.Bytes.bytes] is
     a struct krmllib defines.  This is additive rather than a {!rule}: the

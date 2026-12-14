@@ -3185,6 +3185,23 @@ FLAGS_CSignatureErased = --codegen C --custard_entry CSignatureErased.id
 CODE_CSignatureErased = 368
 EGREP_CSignatureErased = "No parameter of that name survived"
 
+# Section 142.  A defined type realized as a C type: no declaration of it,
+# and the compiled code holds the C type.
+C_TESTS += RealizedType
+CGREP_RealizedType += "rt_of_bits(" "rt_bits("
+CNOGREP_RealizedType += "RealizedType_cdouble" "CDouble"
+$(OUTPUT_DIR)/RealizedType.dcexe $(OUTPUT_DIR)/RealizedType.dcxx: RealizedType_stubs.h
+# Section 142.  The same type, realized by --custard_extern_type alone.
+C_TESTS += RealizedTypeFlag
+FLAGS_RealizedTypeFlag = --custard_extern_type RealizedTypeFlag.cdouble=double@RealizedType_stubs.h
+CGREP_RealizedTypeFlag += "rt_of_bits(" "rt_bits("
+CNOGREP_RealizedTypeFlag += "RealizedTypeFlag_cdouble" "CDouble"
+$(OUTPUT_DIR)/RealizedTypeFlag.dcexe $(OUTPUT_DIR)/RealizedTypeFlag.dcxx: RealizedType_stubs.h
+# Section 142.  Compiled code may not look inside a realized type.
+REJECT_TESTS += RealizedTypeMatch
+FLAGS_RealizedTypeMatch = --codegen C --custard_entry RealizedTypeMatch.peek
+CODE_RealizedTypeMatch = 368
+
 # A statement that cannot be checked is refused at the lemma.  Under the C
 # backend: the others ignore the attribute.
 REJECT_TESTS += StaticAssertBad StaticAssertPre
