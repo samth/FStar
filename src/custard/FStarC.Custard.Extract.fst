@@ -2098,11 +2098,18 @@ let rec request (st:state) (k:spec_key) : ML name =
                 Prof.timed "extract_lid"
                   (fun () -> extract_lid st l nm k.sk_subst k.sk_holes)) in
       if DExternal? d && Some? (Unit.lookup_foreign st.links key) then begin
-        let attrs = match TcEnv.lookup_sigelt (tcenv st) l with
+        let sel = TcEnv.lookup_sigelt (tcenv st) l in
+        let attrs = match sel with
                     | Some se -> source_attrs se l
                     | None -> [] in
         let rule = match Builtins.rule_of_attributes attrs with
-                   | Some r -> Some r | None -> Builtins.lookup_rule l in
+                   | Some r -> Some r
+                   | None ->
+                     match (match sel with
+                            | Some se -> cmdline_extern_rule st l se
+                            | None -> None) with
+                     | Some r -> Some r
+                     | None -> Builtins.lookup_rule l in
         let target, header =
           match rule with
           | Some (Builtins.Rule_extern e) -> e.Builtins.x_name, Some? e.Builtins.x_header
@@ -5530,11 +5537,26 @@ and extern_type_kind (st:state) (l:Ident.lident) (se:option sigelt) : ML (option
      | _ -> None)
   | _ -> None
 
+(* Section 143.  A definition of a [--custard_extern_module] module is the
+   target's, as if it carried [@@custard_extern]: a value or function only,
+   and not one inlined at its uses, which is no symbol of anyone's. *)
+and cmdline_extern_rule (st:state) (l:Ident.lident) (se:sigelt)
+  : ML (option Builtins.rule) =
+  if Sig_let? se.sigel && not (is_inlinable se)
+     && not (is_inline_for_extraction st se)
+  then (match Builtins.extern_module_of_cmdline l with
+        | Some x -> Some (Builtins.Rule_extern x)
+        | None -> None)
+  else None
+
 (* Whether the definition [se] of [l] is extracted as an external value. *)
 and is_external_value (st:state) (l:Ident.lident) (se:sigelt) : ML bool =
   let rule = match Builtins.rule_of_attributes se.sigattrs with
              | Some r -> Some r
-             | None -> Builtins.lookup_rule l in
+             | None ->
+               match cmdline_extern_rule st l se with
+               | Some r -> Some r
+               | None -> Builtins.lookup_rule l in
   match rule with
   | Some (Builtins.Rule_extern _) -> true
   | Some Builtins.Rule_realized -> is_realized_value st l se
@@ -5567,7 +5589,10 @@ and extract_lid (st:state) (l:Ident.lident) (nm:name) (margs:list (int & term))
              | Some se ->
                (match Builtins.rule_of_attributes se.sigattrs with
                 | Some r -> Some r
-                | None -> Builtins.lookup_rule l)
+                | None ->
+                  match cmdline_extern_rule st l se with
+                  | Some r -> Some r
+                  | None -> Builtins.lookup_rule l)
              | None -> Builtins.lookup_rule l in
   (match se with
    | Some se when Some? (Builtins.attribute_string se.sigattrs PC.custard_functor_attr) ->

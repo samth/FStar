@@ -25444,3 +25444,47 @@ the type.
 command line, with no attribute on it.  `RealizedTypeMatch.fst` is the refusal of
 compiled code that matches on the realized type's constructor (error 368):
 only externals may look inside it.
+
+# 143 A module the program defines: `--custard_extern_module`
+
+A program built from several Custard units, or from Custard units and C, has
+modules whose definitions belong to someone else.  Some are another unit's,
+and `--custard_link` (§12) calls them rather than compiling them again.
+Others are the C program's own: a layout module whose values the proofs
+read as F* constants, `let seginfo_next_disp = 40uL`, while the C build
+spells the same value `offsetof(seginfo, next)` in a header that defines
+the name as a macro.  karamel's `-drop M` leaves such names to the C build.
+Without a counterpart, the direct-to-C backend copies each definition it
+reaches into the unit, `static uint64_t Chez_..._next_disp = 40;`, which
+is wrong twice over: the build no longer uses the C program's value, and
+where the header has already defined the name as a macro the declaration
+does not parse.
+
+`--custard_extern_module M` makes every value and function of `M` that the
+program uses an external under its mangled name, as if it carried
+`[@@custard_extern]` (§8.1, kind 4).  `--custard_extern_module M@h`
+includes `h` and leaves the declarations to it, which is what lets `h`
+define a value as a macro; without a header Custard declares them
+(`extern` for a value, a prototype for a function).  `M@`, an empty header,
+is for a unit that a C file `#include`s after defining `M`'s names itself,
+as a kernel source compiles a verified unit in place: nothing is declared
+and nothing is included.
+
+- It applies to `let` definitions only.  A type of `M` is still compiled or
+  realized as before: a type's representation is not a symbol, and
+  `--custard_extern_type` already says when it is the target's.
+- An `inline_for_extraction` definition is still inlined at its uses, where
+  it becomes uses of the externals it mentions.  Inlined code is nobody's
+  symbol.
+- A definition's own attributes win, as everywhere a rule is chosen.
+- It is a command-line option and not an attribute because it is a fact
+  about one build: the same module is compiled by another unit of the same
+  program, or checked against its C values by a static assertion (§140).
+
+`tests/custard/ExternModule.fst` uses a value and a function of
+`ExternModuleLib` through a stub header that defines the value as a macro,
+and an inlined helper that mentions it; the greps pin that neither
+definition is copied and that the helper does not survive as a function.
+`ExternModuleBare.fst` is the same program under `ExternModuleLib@`: its C
+names neither the stub header nor a declaration, and compiles and runs only
+with the stub header force-included ahead of it.

@@ -142,6 +142,10 @@ val fstarc_mirror_of : list string -> option (list string)
     never does. *)
 val extern_type_of_cmdline : Ident.lident -> ML (option extern)
 
+(** Section 143.  [--custard_extern_module] for the module of a value or
+    function: the program defines it, under its mangled name. *)
+val extern_module_of_cmdline : Ident.lident -> ML (option extern)
+
 (** Types that have no F* definition *and* none that Custard should emit,
     because a header outside F* already declares them: [FStar.Bytes.bytes] is
     a struct krmllib defines.  This is additive rather than a {!rule}: the

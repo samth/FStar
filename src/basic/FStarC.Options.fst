@@ -233,6 +233,7 @@ let defaults = [
   ("custard_init_globals"                      , Bool false);
   ("custard_link"                              , List []);
   ("custard_extern_type"                       , List []);
+  ("custard_extern_module"                     , List []);
   ("custard_krml_model"                        , List []);
   ("custard_no_unfold"                         , List []);
   ("custard_dump_cui"                          , Bool false);
@@ -534,6 +535,7 @@ let get_custard_unit            ()      = lookup_opt "custard_unit"            (
 let get_custard_init_globals    ()      = lookup_opt "custard_init_globals"    as_bool
 let get_custard_link            ()      = lookup_opt "custard_link"            (as_list as_string)
 let get_custard_extern_type     ()      = lookup_opt "custard_extern_type"     (as_list as_string)
+let get_custard_extern_module   ()      = lookup_opt "custard_extern_module"   (as_list as_string)
 let get_custard_krml_model      ()      = lookup_opt "custard_krml_model"      (as_list as_string)
 let get_custard_no_unfold       ()      = lookup_opt "custard_no_unfold"       (as_list as_string)
 let get_custard_dump_cui        ()      = lookup_opt "custard_dump_cui"        as_bool
@@ -1213,6 +1215,18 @@ definition for it, spell it <name> if one is given, and include <header> in \
 the generated C if one is given. May be repeated. This is for types whose \
 representation is fixed outside F* and that cannot carry a [@@custard_extern] \
 attribute, such as one declared in a library the program does not own.");
+
+  ( noshort,
+    "custard_extern_module",
+    Accumulated (SimpleStr "Module[@header]"),
+    text "Treat the definitions of a module as the target's: a value or \
+function it defines that the program uses is an external under its mangled \
+name, as if it carried [@@custard_extern], and nothing of its body is \
+emitted. With <header>, that header is included and declares them (it may \
+define a value as a macro); with an empty header (M@), the C file that \
+#includes the unit declares them and nothing is included; without, Custard \
+declares them. Types and \
+inline_for_extraction definitions are unaffected. May be repeated. See section 143 of doc/ref/custard.md.");
 
   ( noshort,
     "custard_krml_model",
@@ -2469,6 +2483,7 @@ let custard_unit                 () = get_custard_unit ()
 let custard_init_globals         () = get_custard_init_globals ()
 let custard_links                () = get_custard_link ()
 let custard_extern_types         () = get_custard_extern_type ()
+let custard_extern_modules       () = get_custard_extern_module ()
 let custard_krml_models          () = get_custard_krml_model ()
 let custard_no_unfolds           () = get_custard_no_unfold ()
 let custard_dump_cui             () = get_custard_dump_cui ()

@@ -7474,6 +7474,10 @@ let print_program (base:string) (cu:unit_info) (p:program)
           | Extern (_, Some h) -> ["#include \"" ^ h ^ "\""]
           | _ -> [])
       | _ -> []) ) in
+  (* Section 143.  An empty header is [--custard_extern_module M@]: the
+     file that includes this unit declares M's names, so there is nothing
+     to include. *)
+  let includes = includes |> List.filter (fun i -> i <> "#include \"\"") in
   let includes = dedup includes in
   let includes = if Options.custard_cherry ()
                  then List.filter (fun i -> i <> "#include \"cherry.h\"") includes

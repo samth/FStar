@@ -3203,6 +3203,30 @@ REJECT_TESTS += RealizedTypeMatch
 FLAGS_RealizedTypeMatch = --codegen C --custard_entry RealizedTypeMatch.peek
 CODE_RealizedTypeMatch = 368
 
+# Section 143.  [--custard_extern_module]: the module's value and function
+# are the stub header's, used under their mangled names and never copied;
+# the inline_for_extraction helper is still inlined.  The header defines
+# [width] as a macro, so a copied definition would not compile.
+C_TESTS += ExternModule
+FLAGS_ExternModule = --custard_extern_module ExternModuleLib@ExternModule_stubs.h
+CGREP_ExternModule += "\"ExternModule_stubs.h\"" "ExternModuleLib_scale(" "ExternModuleLib_width"
+CNOGREP_ExternModule += "ExternModuleLib_twice_width" "ExternModuleLib_scale(uint64_t" "uint64_t ExternModuleLib_width"
+$(OUTPUT_DIR)/ExternModule.dcexe $(OUTPUT_DIR)/ExternModule.dcxx: ExternModule_stubs.h
+
+# The same under [ExternModuleLib@]: the including file declares the names,
+# so the unit includes and declares nothing, and builds only with the stub
+# header in front of it.
+FLAGS_ExternModuleBare = --custard_extern_module ExternModuleLib@
+all: $(OUTPUT_DIR)/ExternModuleBare.included
+$(OUTPUT_DIR)/ExternModuleBare.included: $(OUTPUT_DIR)/ExternModuleBare.dc ExternModule_stubs.h
+	$(call msg, "CC-INCLUDED", ExternModuleBare)
+	$(Q)! grep -qE 'include ""|ExternModule_stubs|extern uint64_t ExternModuleLib' \
+	  $< $(basename $<).h || { echo "ERROR: ExternModuleBare includes or declares the module"; false; }
+	$(Q)$(CC) -std=c11 -Wall -Wextra -Werror -I$(CURDIR) -I$(OUTPUT_DIR) \
+	  -include ExternModule_stubs.h -x c $< -o $@.exe
+	$(Q)$@.exe
+	$(Q)touch $@
+
 # A statement that cannot be checked is refused at the lemma.  Under the C
 # backend: the others ignore the attribute.
 REJECT_TESTS += StaticAssertBad StaticAssertPre
@@ -4547,7 +4571,8 @@ CHERRY_C_SKIP += CSignature
 ALL_TEST_NAMES := $(CUSTARD_TESTS) $(REJECT_TESTS) $(ROOT_TESTS) \
                   $(C_TESTS) $(CXX_TESTS) $(CHERRY_TESTS) $(KRML_TESTS) $(RUSTREJECT_TESTS) $(RUST_TESTS) \
                   $(RUSTSPLIT_TESTS) $(FS_TESTS) $(FSREJECT_TESTS) \
-                  SepApp SepAppC CherrySepLib CherrySepApp SplitHi SplitLo FsSplitHi FsSplitLo
+                  SepApp SepAppC CherrySepLib CherrySepApp SplitHi SplitLo FsSplitHi FsSplitLo \
+                  ExternModuleBare
 
 # Section 35.3.  A setting whose name matches no registered test.
 #

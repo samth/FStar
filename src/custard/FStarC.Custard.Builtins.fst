@@ -1360,6 +1360,23 @@ let extern_type_of_cmdline (l:Ident.lident) : ML (option extern) =
     | Some (k, x) when k = s -> Some x
     | _ -> None)
 
+(* Section 143.  [--custard_extern_module M] or [M@header]: the program
+   defines M's values and functions itself, under their mangled names --
+   what karamel's [-drop M] leaves a C build to do.  [M@] -- an empty
+   header -- is a unit the C program #includes after defining them itself:
+   nothing is declared and nothing included.  Only the command line
+   can say it, because it is a fact about one build: the same module is
+   compiled by another unit of the same program, or is a C header's
+   constants checked against their F* values. *)
+let extern_module_of_cmdline (l:Ident.lident) : ML (option extern) =
+  let m = Ident.string_of_lid (Ident.lid_of_ids (Ident.ns_of_lid l)) in
+  Options.custard_extern_modules () |> List.tryPick (fun spec ->
+    let k, h = match String.split ['@'] spec with
+               | [a] -> a, None
+               | [a; h] -> a, Some h
+               | _ -> spec, None in
+    if k = m then Some { x_name = None; x_header = h } else None)
+
 let extern_type_of_lid (l:Ident.lident) : ML (option extern) =
   match extern_type_of_cmdline l with
   | Some x -> Some x
