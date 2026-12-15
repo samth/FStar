@@ -63,6 +63,14 @@ val is_public : dlet -> ML bool
     split Cherry unit, any definition that is not [static] (section 116.1). *)
 val unit_linkable : dlet -> ML bool
 
+(** Whether a string is a C identifier: ASCII letters, digits and
+    underscores, not starting with a digit (section 45.1). *)
+val is_c_identifier : string -> ML bool
+
+(** Whether a name is a C or C++ keyword, or otherwise unavailable as the
+    name of a definition (section 31.4). *)
+val reserved_c_name : string -> ML bool
+
 (** Resolve foreign C targets using the same naming rules as the printer. *)
 val foreign_targets : unit_info -> program -> ML (list (string & string))
 
