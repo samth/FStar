@@ -1148,6 +1148,7 @@ let krml_decl (env:kenv) (d:decl) : ML (option K.decl) =
   (match d with
    | DLet l -> current := string_of_name l.dl_name
    | DType t -> current := string_of_name t.dt_name
+   | DExternal x -> current := string_of_name x.dx_name
    | _ -> ());
   match d with
   (* A type karamel knows natively must not be redeclared: uses of it are

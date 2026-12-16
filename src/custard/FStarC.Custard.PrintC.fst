@@ -3616,8 +3616,12 @@ and app_call (out:ref c_body) (ind:string) (e:expr) : ML c_expression =
        the mistake these rounds keep turning up. *)
     let call =
       match hd.e with
+      (* Section 145.  A result converted from a C type of the program's
+         own is already a cast of the whole call, to the type the call
+         site expects, so there is nothing left to group or cast. *)
       | EQual (n, _) when Some? (HashTable.try_find !externs (string_of_name n))
-                          && None? (HashTable.try_find !void_fns (string_of_name n)) ->
+                          && None? (HashTable.try_find !void_fns (string_of_name n))
+                          && not (match csig with Some (_, Some _) -> true | _ -> false) ->
         (* Group the expansion, not the head: function-like macros must still
            be invoked, and a pointer cast must cover their whole result. *)
         if is_foreign_token e.ty then c_opaque call else
@@ -5471,6 +5475,36 @@ let rec ret_cty (t:cty) : ML cty =
   | TArrow (_, _, b) -> ret_cty b
   | _ -> t
 
+(* Section 145.  The C signature an external asked for, in the shape
+   [c_sigs] keeps for a definition: per parameter on its arrow (unit ones
+   included, which [keeps] filters out like the arguments) the C type the
+   function takes, and the C type it returns.  {!Extract.external_c_type_flags}
+   names a parameter by its position, [#i]; a [-] name is a binder that is not
+   a C parameter at all, which is an error and not something to drop. *)
+let ext_c_signature (x:dexternal) : ML (option (list (option string) & option string)) =
+  if not (List.existsb (function CParamType _ | CResultType _ -> true | _ -> false) x.dx_flags)
+  then None else begin
+    current := string_of_name x.dx_name;
+    if Options.custard_cherry () then
+      reject ("the C signature of " ^ string_of_name x.dx_name)
+        ["[@@@custard_c_type] and [@@custard_c_result_type] are supported by \
+          the direct-to-C backend only."];
+    x.dx_flags |> List.iter (function
+      | CParamType (k, _) when String.length k > 1 && String.substring k 0 1 = "-" ->
+        reject ("the C type given to parameter " ^ String.substring k 1 (String.length k - 1) ^
+                " of " ^ string_of_name x.dx_name)
+          ["That parameter is erased or of type unit, so it is not a parameter \
+            of the C function; remove [@@@custard_c_type] from it."]
+      | _ -> ());
+    let ps = arg_ctys x.dx_ty |> List.mapi (fun i _ ->
+               let k = "#" ^ string_of_int i in
+               List.tryPick (function CParamType (k', t) when k' = k -> Some t | _ -> None)
+                 x.dx_flags) in
+    let r = if TUnit? (ret_cty x.dx_ty) then None
+            else List.tryPick (function CResultType t -> Some t | _ -> None) x.dx_flags in
+    Some (ps, r)
+  end
+
 (* Section 45.1.  A target that is not a C identifier can be *used* -- it goes
    into the output verbatim and the header that declares it is included -- but
    it cannot be *declared* by Custard, because a declaration needs a
@@ -5534,12 +5568,29 @@ let extern_decl (x:dexternal) : ML (option string) =
        too, and an argument list that empties out is spelled [void] -- an empty
        one in C means "unspecified", which -Wstrict-prototypes objects to and
        which would hide a real arity mismatch. *)
-    let args = args |> List.filter (fun a -> not (TUnit? a)) in
+    (* Section 145.  A parameter or result given a C type of the program's
+       own is declared at that type; the call sites convert to and from it. *)
+    let cps, cres = match ext_c_signature x with
+                    | Some (ps, r) -> ps, r
+                    | None -> List.map (fun _ -> None) args, None in
+    let rec pair (xs:list cty) (cs:list (option string)) : list (cty & option string) =
+      match xs, cs with
+      | a :: xs, c :: cs -> (a, c) :: pair xs cs
+      | a :: xs, [] -> (a, None) :: pair xs []
+      | [], _ -> [] in
+    let args = pair args cps |> List.filter (fun (a, _) -> not (TUnit? a)) in
     let params = match args with
                  | [] -> "void"
-                 | _ -> String.concat ", " (args |> List.map ty) in
+                 | _ -> String.concat ", " (args |> List.map (fun (a, c) ->
+                          match c with
+                          | Some ct -> ct
+                          | None -> ty a)) in
     let hd = nm ^ "(" ^ params ^ ")" in
-    Some ("extern " ^ (if TUnit? ret then "void " ^ hd else decl_of ret hd) ^ ";\n")
+    let res = if TUnit? ret then "void " ^ hd
+              else match cres with
+                   | Some ct -> ct ^ " " ^ hd
+                   | None -> decl_of ret hd in
+    Some ("extern " ^ res ^ ";\n")
   | None -> Some ("extern " ^ decl_of x.dx_ty nm ^ ";\n")
 
 (* -------------------------------------------------------------------- *)
@@ -7384,6 +7435,11 @@ let print_program (base:string) (cu:unit_info) (p:program)
       let flags = arg_ctys x.dx_ty |> List.map (fun a -> not (TUnit? a)) in
       if List.existsb (fun b -> not b) flags then
         HashTable.add kt (string_of_name x.dx_name) flags;
+      (* Section 145.  A call converts to and from an external's C signature
+         exactly as it does for a definition's (section 141). *)
+      (match ext_c_signature x with
+       | Some s -> HashTable.add !c_sigs (string_of_name x.dx_name) s
+       | None -> ());
       (* Same for a unit *result*: the target function returns [void], and a
          prototype saying otherwise is a declaration that does not match the
          definition it will be linked against. *)

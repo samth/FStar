@@ -3248,6 +3248,29 @@ EGREP_CSignatureErased = "parameter n of" "That parameter is erased"
 NOEGREP_CSignatureErased = "n\#"
 
 # Section 142.  A defined type realized as a C type: no declaration of it,
+
+# Section 145.  The same for an external: each call converts its arguments to
+# the program's C types and the result back, and an external without a header
+# is declared at those types (the stub header's own prototype of cse_negate
+# must agree with it).  The run checks the conversions both ways.
+C_TESTS += CSignatureExtern
+CGREP_CSignatureExtern += "extern cs_iptr cse_negate(int64_t);"
+CGREP_CSignatureExtern += "cse_cons(((cs_ptr)(uintptr_t)" "((cs_iptr)(intptr_t)"
+CGREP_CSignatureExtern += "cse_is_small(((cs_ptr)(uintptr_t)" " != 0)"
+CNOGREP_CSignatureExtern += "extern cs_ptr cse_cons" "extern cs_bool cse_is_small"
+$(OUTPUT_DIR)/CSignatureExtern.dcexe $(OUTPUT_DIR)/CSignatureExtern.dcxx: CSignatureExtern_stubs.h
+REJECT_TESTS += CSignatureExternKrml CSignatureExternErased CSignatureExternUnit
+FLAGS_CSignatureExternKrml = --codegen KrmlC
+CODE_CSignatureExternKrml = 322
+EGREP_CSignatureExternKrml = "direct-to-C backend only"
+FLAGS_CSignatureExternErased = --codegen C
+CODE_CSignatureExternErased = 368
+EGREP_CSignatureExternErased = "parameter n of" "erased or of type unit"
+FLAGS_CSignatureExternUnit = --codegen C
+CODE_CSignatureExternUnit = 368
+EGREP_CSignatureExternUnit = "parameter u of" "erased or of type unit"
+
+# Section 139.  A defined type realized as a C type: no declaration of it,
 # and the compiled code holds the C type.
 C_TESTS += RealizedType
 CGREP_RealizedType += "rt_of_bits(" "rt_bits("
@@ -4628,6 +4651,7 @@ CHERRY_C_SKIP += CBoolType
 # Section 141: a C signature of the program's own is refused under Cherry,
 # whose calling convention has no place for it.
 CHERRY_C_SKIP += CSignature
+CHERRY_C_SKIP += CSignatureExtern
 
 ALL_TEST_NAMES := $(CUSTARD_TESTS) $(REJECT_TESTS) $(ROOT_TESTS) \
                   $(C_TESTS) $(CXX_TESTS) $(CHERRY_TESTS) $(KRML_TESTS) $(RUSTREJECT_TESTS) $(RUST_TESTS) \

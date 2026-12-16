@@ -6285,7 +6285,33 @@ and external_ty (st:state) (l:Ident.lident) (margs:list (int & term))
       | [b] -> TArrow (bty b, e, res)
       | b :: bs -> TArrow (bty b, E_Pure, build bs) in
     (typars, subst_cty (anys |> List.map (fun a -> (a, TAny))) (build vs),
-     cherry_mode_flags vs)
+     cherry_mode_flags vs @ external_c_type_flags st bs vs)
+
+(* Section 145.  [[@@@custard_c_type "t"]] on an external's binders.  An
+   external has no binders in the IR -- only the arrow its call sites are
+   computed from -- so a parameter is named by its position on that arrow,
+   [#i], which no source name can collide with.  A binder that is not on the
+   arrow, or is there as a unit, has no C parameter to give a type to; it is
+   recorded under its source name with a [-] in front, so that the printer
+   refuses it rather than dropping the attribute (section 141.2's rule). *)
+and external_c_type_flags (st:state) (bs:binders) (vs:binders) : ML (list flag) =
+  let c_type_of (b:S.binder) : ML (list string) =
+    b.binder_attrs |> List.collect (fun (a:term) ->
+      let head, args = U.head_and_args_full (SS.compress a) in
+      match (SS.compress head).n, args with
+      | Tm_fvar fv, [({ n = Tm_constant (Const_string (str, _)) }, _)]
+        when S.fv_eq_lid fv PC.custard_c_type_attr -> [str]
+      | _ -> []) in
+  let rec position (i:int) (b:S.binder) (vs:binders) : ML (option (int & S.binder)) =
+    match vs with
+    | [] -> None
+    | v :: vs -> if bv_eq v.binder_bv b.binder_bv then Some (i, v) else position (i + 1) b vs in
+  bs |> List.collect (fun (b:S.binder) ->
+    c_type_of b |> List.map (fun str ->
+      match position 0 b vs with
+      | Some (i, v) when not (Mono.is_erased_binder (tcenv st) v) ->
+        CParamType ("#" ^ show i, str)
+      | _ -> CParamType ("-" ^ Ident.string_of_id b.binder_bv.ppname, str)))
 
 (* Section 140.  [[@@custard_c_static_assert]]: a lemma about values the C
    build supplies, checked by the C compiler.

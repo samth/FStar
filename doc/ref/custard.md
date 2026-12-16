@@ -25521,3 +25521,53 @@ Tests: `SiblingA` and `SiblingB` are units that both return `bool`;
 `SiblingApp` links both and runs. `SiblingC` is built without `SiblingA`'s
 interface and so defines `SiblingA.pair` itself; `SiblingBad`, linking
 `SiblingA` and `SiblingC`, must fail with Error 369 naming the type.
+
+# 145 A C signature for an external
+
+Section 141 types the boundary where C calls F\*.  The other direction has
+the same problem: an `assume val` bound by `[@@custard_extern "S_x"]` names a
+function the C program already defines, at the program's own types, while
+its F\* model works with the representation.  Extraction declares and calls
+`uint64_t S_x(uint64_t)`, which is not the function the program has, so the
+usual answer is again a hand-written forwarder per function, defined at the
+extracted types, that casts each argument, calls the real function, and
+casts the result back.
+
+The same two attributes, on an external, remove the forwarder:
+
+```fstar
+[@@custard_extern "S_find_segments"; custard_c_result_type "ptr"]
+assume val find_segments ([@@@custard_c_type "thread_gc *"] tgc: U64.t)
+                         (s: I32.t) (g: I32.t)
+                         ([@@@custard_c_type "iptr"] n: U64.t) : U64.t
+```
+
+```c
+r = ((uint64_t)(uintptr_t)(S_find_segments(((thread_gc *)(uintptr_t)(tgc)),
+                                           s, g, ((iptr)(uintptr_t)(n)))));
+```
+
+Each call converts its arguments to the given C types and the result back,
+with section 141.1's conversion.  An external with no `[@@custard_c_header]`
+is declared at those types, `extern ptr S_find_segments(thread_gc *,
+int32_t, int32_t, iptr);`, so the declaration agrees with the program's own
+prototype and the C compiler checks the two against each other wherever
+both are seen.  With a header, the header's prototype is the only one.
+
+## 145.1 Where it applies
+
+As section 141.2: `--codegen C` only.  karamel declares an external at the
+types it is given, so `--codegen KrmlC` refuses the attributes (error 322),
+and Cherry refuses them too (error 368).
+
+An external has no binders in the IR, only the arrow its calls are computed
+from, so the extractor records each binder's C type by its position on that
+arrow.  A binder that is not a parameter of the C function --- an erased one,
+a unit one, or one a template substitutes --- has nothing to give a type to,
+and naming it is an error (error 368), as it is for a definition.
+
+`tests/custard/CSignatureExtern.fst` calls externals declared by a header and
+by Custard and runs the conversions both ways, including a `bool` result the
+C function returns as `2`; `CSignatureExternKrml.fst` checks the refusal by
+karamel, and `CSignatureExternErased.fst` and `CSignatureExternUnit.fst` the
+refusal of a C type on a parameter the C function does not have.
