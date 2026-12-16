@@ -437,6 +437,11 @@ let run_phases (deps:Dep.deps) (env:TcEnv.env) : ML unit =
       text "--custard_line_comments requires --codegen C.";
       text "It is not implemented for Cherry or the other code generators." ];
   C.check_bool_options ();
+  if Options.custard_static_inline () && not (Options.custard_static_header ()) then
+    E.raise_error0 E.Fatal_OptionsNotCompatible [
+      text "--custard_static_inline requires --custard_static_header.";
+      text "A unit with a source file keeps its functions there; mark the \
+            ones that should be inline with CInline." ];
   if Options.custard_static_header () then begin
     if Options.codegen_name () <> "C" then
       E.raise_error0 E.Fatal_OptionsNotCompatible [

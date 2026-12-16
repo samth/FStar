@@ -206,6 +206,7 @@ let defaults = [
   ("custard_entry_module"                      , List []);
   ("custard_c_no_prefix"                       , List []);
   ("custard_static_header"                     , Bool false);
+  ("custard_static_inline"                     , Bool false);
   ("custard_hoist_locals"                      , Bool false);
   ("custard_init_locals"                       , String "no");
   ("custard_early_return"                      , String "no");
@@ -508,6 +509,7 @@ let get_custard_entrypoints     ()      = lookup_opt "custard_entrypoints"      
 let get_custard_entry_module    ()      = lookup_opt "custard_entry_module"     (as_list as_string)
 let get_custard_c_no_prefix     ()      = lookup_opt "custard_c_no_prefix"      (as_list as_string)
 let get_custard_static_header   ()      = lookup_opt "custard_static_header"    as_bool
+let get_custard_static_inline   ()      = lookup_opt "custard_static_inline"    as_bool
 let get_custard_hoist_locals    ()      = lookup_opt "custard_hoist_locals"     as_bool
 let get_custard_init_locals     ()      = lookup_opt "custard_init_locals"      as_string
 let get_custard_early_return    ()      = lookup_opt "custard_early_return"     as_string
@@ -1028,6 +1030,14 @@ Foreign declarations retain extern linkage. -o must name a .h file; the \
 default is Custard.h (or the --custard_unit name). Does not change roots \
 or API names. Non-macro globals, runtime initialization, --custard_main, \
 --custard_split and other code generators are not supported.");
+
+  ( noshort,
+    "custard_static_inline",
+    Const (Bool true),
+    text "With --custard_static_header, define every function of the header \
+static inline, as krml's -static-header does, so that a translation unit \
+that includes the header and calls only some of its functions gets no \
+unused-function warnings. Requires --custard_static_header.");
 
   ( noshort,
     "custard_entry_module",
@@ -2450,6 +2460,7 @@ let custard_entrypoint_files     () = get_custard_entrypoints ()
 let custard_entry_modules        () = get_custard_entry_module ()
 let custard_c_no_prefix          () = get_custard_c_no_prefix ()
 let custard_static_header        () = get_custard_static_header ()
+let custard_static_inline        () = get_custard_static_inline ()
 let custard_hoist_locals         () = get_custard_hoist_locals ()
 let custard_init_locals          () = get_custard_init_locals ()
 let custard_early_return         () = get_custard_early_return ()

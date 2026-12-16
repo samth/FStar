@@ -1571,14 +1571,22 @@ let eq_fn_of (t:cty) : ML (option string) =
        eq_queue := !eq_queue @ [(f, d, !current, !eq_path)];
        Some f)
 
+(* Section 24.0.  The storage of a function Custard generates rather than
+   one the program defines: [static], and [static inline] in a header-only
+   unit under [--custard_static_inline], where it is as likely to go unused
+   in an includer as any other. *)
+let generated_static () : ML string =
+  if Options.custard_static_header () && Options.custard_static_inline ()
+  then "static inline " else "static "
+
 let eq_proto (f:string) (d:dtype) : ML string =
   let n = c_name d.dt_name in
-  "static " ^ c_bool_type () ^ " " ^ f ^ "(" ^ n ^ " a, " ^ n ^ " b);\n"
+  generated_static () ^ c_bool_type () ^ " " ^ f ^ "(" ^ n ^ " a, " ^ n ^ " b);\n"
 
 let eq_def (f:string) (d:dtype) : ML string =
   let n = c_name d.dt_name in
   let fn = string_of_name d.dt_name in
-  let hd = "static " ^ c_bool_type () ^ " " ^ f ^ "(" ^ n ^ " a, " ^ n ^ " b) {\n" in
+  let hd = generated_static () ^ c_bool_type () ^ " " ^ f ^ "(" ^ n ^ " a, " ^ n ^ " b) {\n" in
   let tt = c_bool_lit true in
   let ff = c_bool_lit false in
   (* Section 44.2 again: [const char *] compares by contents.  [step] names
@@ -3087,7 +3095,7 @@ let closure_helpers (nm:name) (code_ty:cty) (caps:list cty) : ML unit =
              (params |> List.filter (fun (_, t) -> not (TUnit? t))
                      |> List.map (fun (i, t) -> decl_of t ("a" ^ show i))) in
     let inner = entry ^ "(" ^ String.concat ", " ps ^ ")" in
-    "static " ^ (if TUnit? ret then "void " ^ inner else decl_of ret inner) in
+    generated_static () ^ (if TUnit? ret then "void " ^ inner else decl_of ret inner) in
   let unpack =
     match fields with
     | [] -> "  (void)self;\n"
@@ -5426,7 +5434,8 @@ let tail_group_decl (g:tail_group) : ML string =
             "static CHERRY_THREAD_LOCAL union {\n" ^ String.concat "" fields ^
             "} " ^ g.tg_args ^ ";\n" in
   let hd = g.tg_fn ^ "(int custard_entry)" in
-  buf ^ "static " ^ cherry_abi () ^ (if !void_ret then "void " ^ hd else decl_of l0.dl_ret hd) ^ " {\n" ^
+  buf ^ generated_static () ^ cherry_abi () ^
+  (if !void_ret then "void " ^ hd else decl_of l0.dl_ret hd) ^ " {\n" ^
   String.concat "" decls ^
   "  switch (custard_entry) {\n" ^ String.concat "" cases ^ "  }\n" ^
   String.concat "" bodies ^ "}\n"
@@ -5741,9 +5750,13 @@ let epilogue_of (l:dlet) : ML string =
 
 (* Custard's own [Inline] means "substitute this and emit nothing", which is a
    decision; this one is a request to the C compiler and leaves the definition
-   where it is. *)
+   where it is.  Section 24.0: [--custard_static_inline] makes the request for
+   every function of a header-only unit, since a header that every includer
+   compiles is the case where an unused [static] function is the norm. *)
 let inline_of (l:dlet) : ML string =
-  if l.dl_flags |> List.existsb CInline? then "inline " else ""
+  if l.dl_flags |> List.existsb CInline? ||
+     (Options.custard_static_header () && Options.custard_static_inline ())
+  then "inline " else ""
 
 let comment_of (l:dlet) : ML string =
   String.concat "" (l.dl_flags |> List.collect

@@ -163,6 +163,22 @@ unused.write_text('#include "StaticLib.h"\nint main(void) { return 0; }\n')
 run(cc + ["-std=c11", "-Wno-unused-function"] + common +
     [str(unused), "StaticHeader_stubs.c", "-o", str(out / "unused")])
 
+# --custard_static_inline asks for inline on every function instead, so the
+# same includer compiles under -Werror with the warning left on.
+extract("StaticHeader", roots, "--custard_unit", "StaticInline", "--custard_static_inline")
+inline_header = (out / "StaticInline.h").read_text()
+assert "static inline uint32_t StaticHeader_plain(" in inline_header
+assert "static inline uint32_t StaticHeader_helper(" in inline_header
+assert not re.search(r"\bstatic\s+(?!inline\b)\w[^;(]*\(", inline_header)
+assert "extern uint32_t StaticHeader_foreign(uint32_t);" in inline_header
+unused_inline = out / "unused-inline.c"
+unused_inline.write_text('#include "StaticInline.h"\nint main(void) { return 0; }\n')
+run(cc + ["-std=c11", "-Wunused-function"] + common +
+    [str(unused_inline), "StaticHeader_stubs.c", "-o", str(out / "unused-inline")])
+run(cxx + ["-std=c++17", "-Wunused-function"] + common +
+    ["-x", "c++", str(unused_inline), "-x", "none", str(out / "stubs.o"),
+     "-o", str(out / "unused-inline-cpp")])
+
 
 def reject(name, root, message, *options, codegen="C", filename=None,
            source="StaticHeaderReject", code=155):
@@ -192,6 +208,19 @@ reject("suffix", "StaticHeaderReject.apply", ".h output file", filename="bad.c")
 reject("ocaml", "StaticHeaderReject.apply", "requires --codegen C", codegen="OCaml")
 reject("cherry", "StaticHeaderReject.apply", "requires --codegen C", codegen="Cherry")
 reject("karamel", "StaticHeaderReject.apply", "requires --codegen C", codegen="KrmlC")
+
+# --custard_static_inline only changes a header-only unit.
+alone = out / "inline-alone.c"
+alone.unlink(missing_ok=True)
+result = subprocess.run(
+    fstar + ["--codegen", "C", "--custard_static_inline",
+             "--custard_entry", "StaticHeaderReject.apply", "--odir", str(out),
+             "-o", str(alone), "StaticHeaderReject.fst"],
+    text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+diagnostic = re.sub(r"\s+", " ", result.stdout)
+assert result.returncode != 0 and "Error 155" in diagnostic, result.stdout
+assert "--custard_static_inline requires --custard_static_header" in diagnostic, result.stdout
+assert not alone.exists(), "failed extraction wrote " + str(alone)
 
 # A header-only unit cannot silently inherit an initialization obligation.
 extract("StaticHeaderReject", ["StaticHeaderReject.computed"],

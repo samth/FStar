@@ -8818,6 +8818,13 @@ ABI. Unused non-inline static functions may trigger compiler warnings:
 annotate suitable APIs with `CInline` or configure those warnings explicitly.
 The compiler does not silently add `inline`.
 
+`--custard_static_inline` asks for `inline` on every function of the header
+instead, which is what krml's `-static-header` does: an includer that calls
+only some of the header's functions then gets no unused-function warnings.
+The option is explicit, so the default above stays as it is, and it requires
+`--custard_static_header` (Error 155 otherwise): a unit with a source file
+keeps its functions there and marks the ones it wants inline with `CInline`.
+
 Separate C units can include a header-only unit through `--custard_link`;
 the `.cui` records header-only emission without requiring consumers to select
 the same mode. It also exports specialization keys for private definitions
