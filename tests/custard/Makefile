@@ -2122,6 +2122,67 @@ $(OUTPUT_DIR)/InitGlobals%.ran: $(OUTPUT_DIR)/InitGlobals%.c InitGlobals%_driver
 	$(Q)touch $@
 
 all: $(OUTPUT_DIR)/InitGlobalsErr.ran $(OUTPUT_DIR)/InitGlobalsAlways.ran
+# Section 141.  Two sibling units whose interfaces both export Prims.bool,
+# which no unit defines in C, link into one program; a type that two linked
+# units both define in C is still Error 369, naming the type.
+$(OUTPUT_DIR)/SiblingA.cui: $(CACHE_DIR)/SiblingA.fst.checked $(FSTAR_EXE)
+	$(call msg, "CUSTARD-UNIT-C", SiblingA)
+	@mkdir -p $(OUTPUT_DIR)
+	$(FSTAR) --codegen C $(WARN_ANY) --custard_unit SiblingA \
+	  --custard_entry SiblingA.small --custard_entry SiblingA.mk \
+	  --odir $(OUTPUT_DIR) SiblingA.fst
+
+$(OUTPUT_DIR)/SiblingB.cui: $(CACHE_DIR)/SiblingB.fst.checked $(FSTAR_EXE)
+	$(call msg, "CUSTARD-UNIT-C", SiblingB)
+	@mkdir -p $(OUTPUT_DIR)
+	$(FSTAR) --codegen C $(WARN_ANY) --custard_unit SiblingB \
+	  --custard_entry SiblingB.big --odir $(OUTPUT_DIR) SiblingB.fst
+
+$(OUTPUT_DIR)/SiblingC.cui: $(CACHE_DIR)/SiblingC.fst.checked $(FSTAR_EXE)
+	$(call msg, "CUSTARD-UNIT-C", SiblingC)
+	@mkdir -p $(OUTPUT_DIR)
+	$(FSTAR) --codegen C $(WARN_ANY) --custard_unit SiblingC \
+	  --custard_entry SiblingC.width --odir $(OUTPUT_DIR) SiblingC.fst
+	$(Q)grep -qF -- "struct SiblingA_pair_s {" $(OUTPUT_DIR)/SiblingC.h \
+	  || { echo "ERROR: SiblingC does not define SiblingA.pair itself"; exit 1; }
+
+$(OUTPUT_DIR)/SiblingApp.c: $(CACHE_DIR)/SiblingApp.fst.checked \
+                            $(OUTPUT_DIR)/SiblingA.cui $(OUTPUT_DIR)/SiblingB.cui $(FSTAR_EXE)
+	$(call msg, "CUSTARD-LINK-C", SiblingApp)
+	$(FSTAR) --codegen C $(WARN_ANY) \
+	  --custard_link $(OUTPUT_DIR)/SiblingA.cui \
+	  --custard_link $(OUTPUT_DIR)/SiblingB.cui \
+	  --custard_main SiblingApp.main SiblingApp.fst -o $@
+
+$(OUTPUT_DIR)/SiblingApp.ran: $(OUTPUT_DIR)/SiblingApp.c
+	$(call msg, "CC", SiblingApp)
+	$(Q)$(CC) -std=c11 -Wall -Wextra -Werror -I$(OUTPUT_DIR) -x c \
+	  $(OUTPUT_DIR)/SiblingA.c $(OUTPUT_DIR)/SiblingB.c \
+	  $(OUTPUT_DIR)/SiblingApp.c -o $(OUTPUT_DIR)/SiblingApp.exe
+	$(call msg, "RUN-C", SiblingApp)
+	$(Q)$(OUTPUT_DIR)/SiblingApp.exe
+	$(Q)$(CXX) -std=c++17 -Wall -Wextra -Werror -I$(OUTPUT_DIR) -x c++ \
+	  $(OUTPUT_DIR)/SiblingA.c $(OUTPUT_DIR)/SiblingB.c \
+	  $(OUTPUT_DIR)/SiblingApp.c -o $(OUTPUT_DIR)/SiblingApp_cxx.exe
+	$(Q)$(OUTPUT_DIR)/SiblingApp_cxx.exe
+	$(Q)touch $@
+
+$(OUTPUT_DIR)/SiblingBad.rejected: $(CACHE_DIR)/SiblingBad.fst.checked \
+                                   $(OUTPUT_DIR)/SiblingA.cui $(OUTPUT_DIR)/SiblingC.cui $(FSTAR_EXE)
+	$(call msg, "CUSTARD-REJECT", SiblingBad)
+	@mkdir -p $(OUTPUT_DIR)/sibling-bad
+	$(Q)! $(FSTAR) --message_format human --codegen C --custard_unit SiblingBad \
+	  --custard_link $(OUTPUT_DIR)/SiblingA.cui \
+	  --custard_link $(OUTPUT_DIR)/SiblingC.cui \
+	  --custard_entry SiblingBad.both --odir $(OUTPUT_DIR)/sibling-bad \
+	  SiblingBad.fst > $(OUTPUT_DIR)/SiblingBad.out 2>&1
+	$(Q)grep -qF -- "Error 369" $(OUTPUT_DIR)/SiblingBad.out \
+	  || { echo "ERROR: SiblingBad did not report error 369"; exit 1; }
+	$(Q)grep -qF -- "define the type SiblingA.pair in C" $(OUTPUT_DIR)/SiblingBad.out \
+	  || { echo "ERROR: SiblingBad's error does not name the type"; exit 1; }
+	$(Q)touch $@
+
+all: $(OUTPUT_DIR)/SiblingApp.ran $(OUTPUT_DIR)/SiblingBad.rejected
 
 # Section 116.  A monomorphized type crossing a unit boundary.  The consumer
 # used to emit its own [struct PolyLib_duo__uint32_s] after including the

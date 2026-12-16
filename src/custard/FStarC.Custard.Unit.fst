@@ -325,6 +325,12 @@ let empty_links : links =
   { lk_tbl = HashTable.create 1; lk_foreign = HashTable.create 1; lk_units = []; lk_mono = [];
     lk_types = HashTable.create 1 }
 
+(* Section 144.  An exported type with no C definition of its own. *)
+let defines_no_c_type (e:entry) : ML bool =
+  match e.ue_decl, e.ue_type with
+  | DType _, Some ti -> L_opaque? ti.ti_layout
+  | _ -> false
+
 let load_links (fns:list string) : ML links =
   let tbl : HashTable.t string (string & entry) = HashTable.create 1000 in
   let foreign : HashTable.t string (string & foreign_binding) = HashTable.create 100 in
@@ -346,6 +352,22 @@ let load_links (fns:list string) : ML links =
          is what an include guard is for.  The error below is about a
          *specialization*, where the two copies may genuinely differ. *)
       | Some _ when is_type_key e.ue_key -> ()
+      (* Section 144.  A type that no unit defines in C -- [Prims.bool],
+         which is the C [bool], or an assumed or realized type whose C
+         definition comes from a header -- is exported by every unit whose
+         interface mentions it, and is the same type in each: the two entries
+         name one declaration of one checked file, which {!read_iface} has
+         already compared.  Refusing them made any two sibling units that
+         both return a [bool] impossible to link together. *)
+      | Some (_, e') when defines_no_c_type e && defines_no_c_type e' -> ()
+      | Some (u', e') when u' <> u && DType? e.ue_decl && DType? e'.ue_decl ->
+        bad fn [
+          text (BU.fmt3 "Both %s and %s define the type %s in C." u' u
+                  (show (name_of_decl e.ue_decl)));
+          text "A program that includes both headers would define it twice.";
+          text (BU.fmt2 "Build %s with %s linked, so that it uses that \
+                         definition instead of making its own." u u')
+        ]
       | Some (u', _) when u' <> u ->
         (* Which unit a request resolves to would otherwise depend on the
            order of the --custard_link flags, and the two copies may well have

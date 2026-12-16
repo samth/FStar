@@ -25495,3 +25495,29 @@ definition is copied and that the helper does not survive as a function.
 `ExternModuleBare.fst` is the same program under `ExternModuleLib@`: its C
 names neither the stub header nor a declaration, and compiles and runs only
 with the stub header force-included ahead of it.
+
+# 144 Sibling units that share a type with no C definition
+
+Two units built side by side, neither linked against the other, each export
+every type their interfaces mention. Section 116.2 lets a consumer link both
+when the duplicate is a monomorphized clone, whose key is its name. A type
+with a request key of its own was refused as a duplicate specialization, so
+two sibling units that both return a `bool` could not be linked into one
+program: each exports `Prims.bool`, and `load_links` reported Error 369 with
+the key `Prims.bool`.
+
+A type whose layout is opaque has no C definition in any unit's header:
+`Prims.bool` is C's `bool`, and an assumed or realized type takes its C
+definition from a header the units include. Two exports of it name one
+declaration of one checked file, which the digest check of section 117.4 has
+already compared, so `load_links` keeps the first and accepts the second.
+
+A type that *is* defined in C is still refused when two linked units both
+export it, since a program including both headers would define the `struct`
+twice. The error now says so and names the type: build one unit with the
+other linked, so that it imports the definition instead of making its own.
+
+Tests: `SiblingA` and `SiblingB` are units that both return `bool`;
+`SiblingApp` links both and runs. `SiblingC` is built without `SiblingA`'s
+interface and so defines `SiblingA.pair` itself; `SiblingBad`, linking
+`SiblingA` and `SiblingC`, must fail with Error 369 naming the type.
