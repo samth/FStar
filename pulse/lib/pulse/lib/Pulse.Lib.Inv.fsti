@@ -93,3 +93,24 @@ fn with_invariants u#a (a: Type u#a)
   requires later_credit 1
   returns x:a
   ensures post x
+
+(* A timeless invariant can be opened without a later credit: what it holds
+   needs no [later] removed, so the step the credit pays for is free. *)
+inline_for_extraction noextract
+atomic fn with_invariants_timeless_a u#a (a: Type u#a)
+    is (i: iname { not (mem_inv is i) }) (p: slprop { timeless p }) pre (post: a->slprop)
+    (k: unit -> stt_atomic a #Observable is (pre ** p) (fun x -> post x ** p))
+  opens add_inv is i
+  requires inv i p
+  requires pre
+  returns x:a
+  ensures post x
+
+inline_for_extraction noextract
+fn with_invariants_timeless u#a (a: Type u#a)
+    is (i: iname { not (mem_inv is i) }) (p: slprop { timeless p }) pre (post: a->slprop)
+    (k: unit -> stt_atomic a #Observable is (pre ** p) (fun x -> post x ** p))
+  requires inv i p
+  requires pre
+  returns x:a
+  ensures post x

@@ -226,3 +226,47 @@ fn with_invariants u#a (a: Type u#a)
 {
   with_invariants_a a is i p pre post k
 }
+inline_for_extraction noextract
+atomic fn with_invariants_timeless_a u#a (a: Type u#a)
+    is (i: iname { not (mem_inv is i) }) (p: slprop { timeless p }) pre (post: a->slprop)
+    (k: unit -> stt_atomic a #Observable is (pre ** p) (fun x -> post x ** p))
+  opens add_inv is i
+  requires inv i p
+  requires pre
+  returns x:a
+  ensures post x
+{
+  unfold inv i p; with l l' f g. _;
+  let x = C.with_invariant #a #Observable
+      #(pre ** loc l)
+      #(fun x -> post x ** loc l) #is #(on l' p) i fn _ {
+    unfold C.somewhere (later (on l' p));
+    with l''. assert on l'' (later (on l' p));
+    on_on_eq l'' l' (later p); on_later_eq l' p;
+    rewrite on l'' (later (on l' p)) as later (on l' p);
+    later_elim_timeless (on l' p);
+    { let g=g; g() };
+    on_elim p;
+    let x = k ();
+    on_intro p;
+    { let f=f; f() };
+    later_intro (on l' p);
+    rewrite later (on l' p) as on l'' (later (on l' p));
+    fold C.somewhere (later (on l' p));
+    x
+  };
+  fold inv i p;
+  x
+}
+
+inline_for_extraction noextract
+fn with_invariants_timeless u#a (a: Type u#a)
+    is (i: iname { not (mem_inv is i) }) (p: slprop { timeless p }) pre (post: a->slprop)
+    (k: unit -> stt_atomic a #Observable is (pre ** p) (fun x -> post x ** p))
+  requires inv i p
+  requires pre
+  returns x:a
+  ensures post x
+{
+  with_invariants_timeless_a a is i p pre post k
+}
